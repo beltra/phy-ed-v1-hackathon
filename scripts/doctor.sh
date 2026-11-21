@@ -8,13 +8,13 @@ bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
 
 echo "tools"
 for c in git ssh rsync uv just; do
-  if command -v "$c" >/dev/null; then pass "$c ($($c --version 2>&1 | head -1))"; else bad "$c missing"; fi
+  if command -v "$c" >/dev/null; then v=$([ "$c" = ssh ] && ssh -V 2>&1 || $c --version 2>&1); pass "$c (${v%%$'\n'*})"; else bad "$c missing"; fi
 done
 
 echo "python env"
 if uv run --frozen python - <<'EOF'
-import importlib, sys
-mods = ["lerobot", "mosaicolabs", "elevenlabs", "torch", "cv2", "scservo_sdk"]
+import importlib.util, sys
+mods = ["lerobot", "mosaicolabs", "elevenlabs", "torch", "cv2", "serial", "sounddevice"]
 missing = [m for m in mods if importlib.util.find_spec(m) is None]
 print("   python", sys.version.split()[0])
 if missing:
@@ -25,6 +25,7 @@ name = torch.cuda.get_device_name(0) if dev == "cuda" else dev
 print(f"   torch {torch.__version__}, device {name}")
 x = torch.randn(256, 256, device=dev); (x @ x).sum().item()
 from mosaicolabs.bridges.lerobot import LeRobotInjector  # the LeRobot bridge (SDK main only)
+from lerobot.motors.feetech import FeetechMotorsBus  # SO-101 servos (lerobot 0.7 drives them over pyserial)
 EOF
 then pass "lerobot + mosaicolabs (LeRobot bridge) + elevenlabs + torch import and compute"; else bad "python env broken: run 'just setup'"; fi
 
