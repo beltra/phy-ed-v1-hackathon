@@ -91,12 +91,26 @@ train dataset run steps="20000" batch="8" *extra:
       --policy.push_to_hub=false --batch_size={{batch}} --steps={{steps}} --save_freq=5000 \
       --output_dir=outputs/train/{{run}} --job_name={{run}} {{extra}}
 
-# run a trained policy on the arm (eval episodes are recorded, so they are data too)
-run-policy policy task sentence episodes="3":
-    uv run lerobot-record {{follower}} --robot.cameras="{{cams}}" --display_data=true --play_sounds=false \
+# run a trained policy for N recorded eval episodes (lerobot 0.7: lerobot-record no longer takes --policy)
+run-policy policy task sentence episodes="3" episode_s="30" reset_s="15":
+    uv run lerobot-rollout --strategy.type=episodic --policy.path={{policy}} \
+      {{follower}} --robot.cameras="{{cams}}" {{leader}} --display_data=true --play_sounds=false \
       --dataset.repo_id=local/eval_{{team}}_{{task}} --dataset.root=data/eval_{{team}}_{{task}} \
       --dataset.single_task="{{sentence}}" --dataset.num_episodes={{episodes}} \
-      --dataset.video=false --dataset.push_to_hub=false --policy.path={{policy}}
+      --dataset.episode_time_s={{episode_s}} --dataset.reset_time_s={{reset_s}} \
+      --dataset.video=false --dataset.push_to_hub=false
+
+# policy idles until /start on stdin (/stop, /reset): the hook a voice brain can drive
+rollout-interactive policy sentence:
+    uv run lerobot-rollout --strategy.type=base --interactive=true --policy.path={{policy}} \
+      {{follower}} --robot.cameras="{{cams}}" --task="{{sentence}}" --display_data=true
+
+# human-in-the-loop corrections with the leader arm (DAgger): improves a weak policy fast
+dagger policy task sentence episodes="20":
+    uv run lerobot-rollout --strategy.type=dagger --strategy.num_episodes={{episodes}} --policy.path={{policy}} \
+      {{follower}} --robot.cameras="{{cams}}" {{leader}} \
+      --dataset.repo_id=local/{{team}}_{{task}}_dagger --dataset.root=data/{{team}}_{{task}}_dagger \
+      --dataset.single_task="{{sentence}}" --dataset.video=false --dataset.push_to_hub=false
 
 # --- cloud box ----------------------------------------------------------------
 
