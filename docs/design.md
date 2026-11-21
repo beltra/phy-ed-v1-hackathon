@@ -37,6 +37,52 @@ voice + Mosaico system, not from more arm time.
 - **Per skill:** about 50 demos spread over a grid of object positions (the judges randomise), plus
   about 10 recovery demos from bad starts, then 3 rollouts, then `just dagger` if it's weak. Ingest everything (demos,
   rollouts, corrections) with success/fail tags.
+- **Skill granularity:** a skill is one complete motion that ends in a stable state (object put down).
+  Grasp and place stay in one skill: a mid-air handoff is fragile and needs its own demos. No skill per
+  position or per shape, because the camera already gives the position; per-shape skills would cost about 3 h of arm time.
+
+### Arm-time budget
+
+| skill | task | demos | ~episode | vary | recovery starts |
+|---|---|---|---|---|---|
+| `pack_toys` (fixed figurines) or `pick_place(<figurine>)` | 1 | 50, or ~40 per figurine | 20 s | figurine/box positions, distractors | knocked-over figurine, missed grasp |
+| `stack_cube` | 3 | 50 (2nd and 3rd level) | 15 s | cube and tower positions | cube misaligned in gripper, crooked stack |
+| `push_forward` | 3 | 30 | 8 s | tower position | off-centre start |
+| `insert_shape` | 2 | 50–80, all shapes | 15 s | shape pose, rack position | shape half on its pegs |
+| DAgger corrections | all | ~60 total | as the skill | where the policy fails | its own mistakes |
+
+That's about 3 h of teleop, or about 4 h if Task 1 needs one policy per figurine.
+
+### Recording rules
+
+- **Vary the scene, not the motion.** ACT copies the operator. Mixed strategies (left grasp versus top grasp) can
+  average into neither, so use one operator style and one grasp per object.
+- Do 3–5 warm-ups, then set `episode_s` a little above the real duration. The task must be doable from the cameras alone.
+- Make 10–20% of each skill's demos recovery demos, and keep real demos where you fumbled and recovered. Tag-out demos that teach
+  the wrong thing rather than keeping them in training.
+
+### DAgger and recovery
+
+- **Why:** ACT only knows the states in its demos. A small drift (a grasp 1 cm wide) puts it in an unseen state, and
+  errors compound.
+- **Recovery demos** (manual): start from a bad state on purpose (misaligned grasp, knocked-over object,
+  half-inserted shape, deliberate miss and re-grasp) and finish the task.
+- **DAgger** (`just dagger`, i.e. `lerobot-rollout --strategy.type=dagger`): the policy drives; when it goes
+  wrong, take over with the leader arm. Only the correction segments are recorded, and they're added to the dataset before retraining.
+  Controls from the lerobot 0.7 config: **space** pauses or resumes, **tab** marks a correction (the handoff behaviour itself is
+  unverified without an arm, so try it on Friday).
+- Recovery demos cover mistakes you imagine; DAgger covers the ones the policy actually makes, so it usually
+  helps more once a first policy exists. Both are training-time only: in a judged trial, any touch or takeover is an
+  intervention.
+
+### Vision checks with Claude (optional)
+
+- The rules (EN, verified) place no restriction on external AI services. Still, ask (question 5).
+- Use: between skills only (did the cube land, which figurines remain, which shape is left), never in the
+  30 Hz control loop. ACT drives the arm; the model decides what happens next. That covers "perception + planning".
+- Model `claude-opus-5-5` at low effort, with 1–2 static-camera frames per call. Estimated at about a cent and a few seconds per check
+  (inferred, not measured; measure on Saturday morning). It needs an Anthropic API key (none on this machine yet) and venue Wi-Fi,
+  which ElevenLabs needs anyway.
 - **People:** A on the arm (record/rollout), B on training and eval bookkeeping, C on the
   voice brain from Saturday morning against mock skills. The arm never waits on training.
 - **Timeline:** Fri: setup, calibration, mount and freeze the cameras, teleop practice. Sat AM: Task 1
@@ -54,6 +100,7 @@ voice + Mosaico system, not from more arm time.
 3. Which cloud GPU, and how many hours per team?
 4. Can we place and fix the static camera ourselves? What is the minimum sequence duration
    for the data bonus?
+5. Are external LLM/VLM APIs (e.g. Claude for vision checks) allowed?
 
 ## Policies: ACT per task (decided)
 
