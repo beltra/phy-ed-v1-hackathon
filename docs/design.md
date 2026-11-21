@@ -18,6 +18,43 @@ the event. This repo holds generic tooling and this design.
 Judges set each task up randomly and run it 3 times, so **generalisation over object placement is
 where the task points are**.
 
+## Strategy (proposed)
+
+Arm time is the bottleneck: one leader/follower pair, about 22 h of build time, and about 30–40 s per
+demo including reset, so about 50 demos per skill takes 30–40 min. Training runs in parallel on the cloud.
+The tasks are worth 45 pts; voice, AI approach and creativity (55) come from the same brain +
+voice + Mosaico system, not from more arm time.
+
+- **Order: Task 1 → Task 3 → Task 2.** Task 1 (simple pick-place, which ACT handles well) proves
+  the pipeline end to end on Saturday morning. Task 3 is the most points, stacking is forgiving and
+  the 1 cm push is cheap. Task 2 (5 precise insertions) is the hardest per point, so it goes last; partial
+  insertions still feed accuracy and the system story. (Inferred: we have not measured ACT on peg insertion.)
+- **Skills, not monolithic tasks:** `pick_place(object)`, `stack_cube`, `push_forward`,
+  `insert_shape`, chained by the brain. Short episodes mean more and cleaner demos. A camera check after each step
+  plus a retry gives robustness without intervention ("beyond hard-coded"). Voice gets a real job
+  ("pack the reindeer and the snowman" becomes a sequence of skill calls). A weak skill is fixed with targeted DAgger
+  instead of re-recording a whole task.
+- **Per skill:** about 50 demos spread over a grid of object positions (the judges randomise), plus
+  about 10 recovery demos from bad starts, then 3 rollouts, then `just dagger` if it's weak. Ingest everything (demos,
+  rollouts, corrections) with success/fail tags.
+- **People:** A on the arm (record/rollout), B on training and eval bookkeeping, C on the
+  voice brain from Saturday morning against mock skills. The arm never waits on training.
+- **Timeline:** Fri: setup, calibration, mount and freeze the cameras, teleop practice. Sat AM: Task 1
+  skills recorded and training, voice skeleton. Sat PM: Task 1 working on the arm, record Task 3. Sat eve:
+  Task 3 working, start Task 2, first full voice loop. Sun AM: DAgger fixes, Task 2 if realistic,
+  voice polish, timed rehearsal of the judging runs. Sun 16:00: freeze the code.
+- **Stretch:** SmolVLA on the same data once Task 1 works (language conditioning helps "new instructions"
+  and Task 1 selection; no extra arm time).
+
+### Ask the organisers (Discord) before Friday
+
+1. Task 1: are the "three correct figurines" fixed, or named per trial? If named per trial, we need per-object
+   skills or SmolVLA; plain ACT won't do it.
+2. How is "accuracy" measured for each task?
+3. Which cloud GPU, and how many hours per team?
+4. Can we place and fix the static camera ourselves? What is the minimum sequence duration
+   for the data bonus?
+
 ## Policies: ACT per task (decided)
 
 - One ACT policy per task (or per sub-skill: Task 3 may split into `stack` and `push`).
