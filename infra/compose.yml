@@ -1,0 +1,38 @@
+name: "mosaico"
+services:
+  database:
+    image: postgres:18
+    container_name: mosaico-postgres
+    hostname: db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: mosaico
+    networks: [mosaico]
+    volumes: [pg-data:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  mosaicod-server:
+    # 0.8 (main @59bbbde) built locally: no 0.8 image on ghcr yet, and SDK main (LeRobot bridge) cannot talk to 0.7
+    image: ${MOSAICOD_IMAGE:-mosaicod-local:0.8.0-59bbbde}
+    container_name: mosaicod
+    networks: [mosaico]
+    environment:
+      MOSAICOD_DB_URL: postgresql://db:5432/mosaico
+      MOSAICOD_DB_USER: postgres
+      MOSAICOD_DB_PASSWORD: password
+      MOSAICOD_STORE_ENDPOINT: file:///
+      MOSAICOD_STORE_BUCKET: data
+    volumes: [mosaico-data:/data]
+    depends_on:
+      database: {condition: service_healthy}
+    command: server --host 0.0.0.0 --port 6726 --log-level info
+    ports: ["127.0.0.1:6726:6726"]
+volumes:
+  pg-data:
+  mosaico-data:
+networks:
+  mosaico:
