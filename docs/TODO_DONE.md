@@ -13,3 +13,4 @@
 - [x] One-command demo: `just demo [robot|mock]`.
 - [x] Agent polish: turn_timeout -1 (no "are you still there" with push-to-talk silence), max session 1 h, prompt forbids announcing tool calls.
 - [x] Voice shutdown: one Ctrl-C or `q` stops the plan and exits (streams aborted, writer not joined).
+- [x] GUI review rebuild: MADE stage + rail, activity card, voice pill, theme icon, Stop with icon, tabs, typed messages, one radius family, long-content checks (`docs/gui/review_fixes.md`).

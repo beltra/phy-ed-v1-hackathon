@@ -42,7 +42,7 @@ def wait_idle(brain, timeout=10):
 
 def test_page_and_status(dash):
     d, _ = dash
-    assert b"<title>claudeo_bisio operator</title>" in get(d, "/").read()
+    assert b"<title>SO-101 claudeo_bisio</title>" in get(d, "/").read()
     assert json.load(get(d, "/status"))["state"] == "idle"
     first = d.brain.skills and next(iter(d.brain.skills))
     d.brain.call("run_plan", {"steps": [first]})
@@ -59,7 +59,7 @@ def test_events_stream_replays_and_follows(dash):
     d.brain.bus.publish("agent_said", text="hi")
     while len(lines) < 2:
         line = resp.readline().decode()
-        if line.startswith("data: "):
+        if line.startswith("data: ") and line != "data: {}\n":
             lines.append(json.loads(line[6:]))
     resp.close()
     assert [e["kind"] for e in lines] == ["user_said", "agent_said"]
@@ -105,8 +105,9 @@ class FakeFeasibility:
         return {"ok": True, "skill": skill, "target": "reindeer", "demo_positions": [{"x": 0.4, "y": 0.5, "sequence": "s"}]}
 
 
-def post(d, path, headers=None):
-    req = urllib.request.Request(f"http://127.0.0.1:{d.port}{path}", method="POST", headers=headers or {})
+def post(d, path, headers=None, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"http://127.0.0.1:{d.port}{path}", method="POST", headers=headers or {}, data=data)
     return urllib.request.urlopen(req, timeout=5)
 
 
@@ -164,3 +165,80 @@ def test_post_is_local_only():
     assert is_local_request("::1", "http://localhost:8765")
     assert not is_local_request("192.168.1.20", None)
     assert not is_local_request("127.0.0.1", "http://evil.example")
+
+
+def test_events_stream_marks_end_of_replay_and_skips_transient(dash):
+    d, _ = dash
+    d.brain.bus.publish("user_said", text="hello")
+    d.brain.bus.publish("mic_level", transient=True, rms=0.2)
+    resp = get(d, "/events")
+    lines = []
+    while "event: replay_end\n" not in lines:
+        lines.append(resp.readline().decode())
+    d.brain.bus.publish("mic_level", transient=True, rms=0.3)
+    live = ""
+    while not live.startswith("data: ") or live == "data: {}\n":
+        live = resp.readline().decode()
+    resp.close()
+    assert [json.loads(x[6:])["kind"] for x in lines if x.startswith("data: ") and x != "data: {}\n"] == ["user_said"]
+    assert json.loads(live[6:])["data"] == {"rms": 0.3}
+
+
+def test_transient_events_reach_subscribers_but_not_log_or_history(tmp_path):
+    bus = EventBus(tmp_path / "e.jsonl")
+    seen = []
+    bus.subscribe(seen.append)
+    bus.publish("mic_level", transient=True, rms=0.1)
+    bus.publish("voice_state", state="listening")
+    assert [e.kind for e in seen] == ["mic_level", "voice_state"]
+    assert [e.kind for e in bus.history] == ["voice_state"]
+    logged = [json.loads(line)["kind"] for line in (tmp_path / "e.jsonl").read_text().splitlines()]
+    assert logged == ["voice_state"]
+
+
+def test_health_reports_camera_voice_and_mosaico(dash):
+    d, _ = dash
+    h = json.load(get(d, "/health"))
+    assert h == {"camera": {"has_frame": False, "source": "none", "age_s": None}, "voice": {"connected": False}, "mosaico": {"ok": None}}
+    d.camera_hub = FakeHub(source="camera")
+    d.brain.voice_connected = True
+    d.brain.call("query_mosaico", {"query": "overview"})
+    h = json.load(get(d, "/health"))
+    assert h["camera"]["has_frame"] and h["voice"] == {"connected": True}
+    assert h["mosaico"]["ok"] is False  # NoMosaico answers ok: false
+
+
+def test_health_ignores_feasibility_for_mosaico_flag(dash):
+    d, _ = dash
+    first = next(iter(d.brain.skills))
+    d.brain.call("query_mosaico", {"query": "feasibility", "skill": first})
+    assert json.load(get(d, "/health"))["mosaico"]["ok"] is None
+
+
+def test_control_say(dash):
+    d, _ = dash
+    out = json.load(post(d, "/control/say", body={"text": "hello"}))
+    assert out["ok"] is False
+    sent = []
+    d.brain.send_text = lambda t: sent.append(t) or {"ok": True}
+    assert json.load(post(d, "/control/say", body={"text": "  move it  "})) == {"ok": True}
+    assert sent == ["move it"]
+    assert json.load(post(d, "/control/say", body={"text": " "}))["ok"] is False
+
+
+def test_control_ptt_explicit_state(dash):
+    d, _ = dash
+    calls = []
+    d.brain.ptt_toggle = lambda on=None: calls.append(on) or {"ok": True, "on": bool(on)}
+    post(d, "/control/ptt", body={"on": True})
+    post(d, "/control/ptt", body={})
+    assert calls == [True, None]
+
+
+def test_demo_feasibility_takes_a_skill_object(dash):
+    from brain.dashboard import _DemoFeasibility
+
+    d, _ = dash
+    skill = next(iter(d.brain.skills.values()))
+    out = _DemoFeasibility().coverage(skill)
+    assert out["ok"] and out["skill"] == skill.id and len(out["demo_positions"]) == 10

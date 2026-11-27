@@ -57,12 +57,18 @@ class EventBus:
     def subscribe(self, fn: Callable[[Event], None]) -> None:
         self._subscribers.append(fn)
 
-    def publish(self, kind: str, **data: Any) -> Event:
+    def publish(self, kind: str, *, transient: bool = False, **data: Any) -> Event:
+        """Deliver an event to subscribers; a transient one is not logged and not kept in history.
+
+        Transient events carry high-rate telemetry (a mic level) that a late subscriber has no
+        use for and that would otherwise grow the log without bound.
+        """
         event = Event(kind=kind, data=data)
-        with self._lock:
-            self.history.append(event)
-            with self.log_path.open("a") as f:
-                f.write(json.dumps({**asdict(event), "speak": event.speak}, default=str) + "\n")
+        if not transient:
+            with self._lock:
+                self.history.append(event)
+                with self.log_path.open("a") as f:
+                    f.write(json.dumps({**asdict(event), "speak": event.speak}, default=str) + "\n")
         for fn in list(self._subscribers):
             try:
                 fn(event)

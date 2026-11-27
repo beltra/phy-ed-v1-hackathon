@@ -14,7 +14,9 @@ The agent id comes from ELEVENLABS_AGENT_ID (written by scripts/create_agent.py)
 from __future__ import annotations
 
 import argparse
+import array
 import json
+import math
 import os
 import queue
 import select
@@ -32,7 +34,11 @@ from brain.tools import Brain
 SAMPLE_RATE = 16000
 MIC_BLOCK_FRAMES = 1600  # 100 ms at 16 kHz; short blocks keep push-to-talk release responsive
 CONTEXT_MIN_INTERVAL_S = 2.0
-BRIDGE_IGNORED_KINDS = {"tool_call", "tool_result", "user_said", "agent_said"}
+BRIDGE_IGNORED_KINDS = {
+    "tool_call", "tool_result", "user_said", "agent_said", "voice_state", "mic_level", "voice_session",
+}
+DRAIN_GAP_S = 0.4  # no output audio for this long after the last chunk: the agent has finished talking
+LEVEL_MIN_INTERVAL_S = 0.1  # mic_level is published at most 10 Hz
 
 
 def register_tools(client_tools: Any, brain: Brain) -> None:
@@ -108,6 +114,68 @@ class EventBridge:
         return len(self._pending)
 
 
+class VoiceStateTracker:
+    """Derive the pill state (idle, listening, thinking, speaking) and publish it on the bus.
+
+    A transcript or typed line starts a turn (thinking); the first output audio chunk of the
+    turn ends it (speaking, with the latency from the user line); a quiet output queue ends the
+    speech. Methods are called from the audio and conversation threads.
+    """
+
+    def __init__(self, bus: Any, clock: Callable[[], float] = time.monotonic) -> None:
+        self._bus = bus
+        self._clock = clock
+        self._lock = threading.Lock()
+        self.state = "idle"
+        self._talking = False
+        self._user_at: float | None = None
+        self._last_level = 0.0
+
+    def _set(self, state: str, **extra: Any) -> None:
+        self.state = state
+        self._bus.publish("voice_state", state=state, **extra)
+
+    def on_ptt(self, on: bool) -> None:
+        with self._lock:
+            self._talking = on
+            if on and self.state != "listening":
+                self._set("listening")
+            elif not on and self.state == "listening":
+                self._set("idle")
+
+    def on_user_text(self) -> None:
+        with self._lock:
+            self._user_at = self._clock()
+            if self.state != "thinking":
+                self._set("thinking")
+
+    def on_agent_audio(self) -> None:
+        with self._lock:
+            if self.state == "speaking":
+                return
+            latency = None if self._user_at is None else round((self._clock() - self._user_at) * 1000)
+            self._user_at = None
+            if latency is None:
+                self._set("speaking")
+            else:
+                self._set("speaking", latency_ms=latency)
+
+    def on_output_drained(self) -> None:
+        with self._lock:
+            if self.state == "speaking":
+                self._set("listening" if self._talking else "idle")
+
+    def on_mic_samples(self, data: bytes) -> None:
+        now = self._clock()
+        with self._lock:
+            if not self._talking or now - self._last_level < LEVEL_MIN_INTERVAL_S:
+                return
+            self._last_level = now
+        samples = array.array("h", data[: len(data) // 2 * 2])
+        rms = math.sqrt(sum(x * x for x in samples) / len(samples)) / 32768 if samples else 0.0
+        self._bus.publish("mic_level", transient=True, rms=round(min(rms, 1.0), 3))
+
+
 class PushToTalkAudio:
     """AudioInterface over sounddevice: 16 kHz mono int16, mic gated by push-to-talk.
 
@@ -115,8 +183,14 @@ class PushToTalkAudio:
     steady stream but the agent hears nothing (no echo or room noise triggers it).
     """
 
-    def __init__(self, input_device: int | str | None = None, output_device: int | str | None = None) -> None:
+    def __init__(
+        self,
+        input_device: int | str | None = None,
+        output_device: int | str | None = None,
+        tracker: VoiceStateTracker | None = None,
+    ) -> None:
         self.talking = threading.Event()
+        self.tracker = tracker
         self._input_device = input_device
         self._output_device = output_device
         self._input_callback: Callable[[bytes], None] | None = None
@@ -135,7 +209,10 @@ class PushToTalkAudio:
     def _on_mic(self, data: bytes) -> None:
         if self._input_callback is None:
             return
-        self._input_callback(data if self.talking.is_set() else bytes(len(data)))
+        talking = self.talking.is_set()
+        if talking and self.tracker is not None:
+            self.tracker.on_mic_samples(data)
+        self._input_callback(data if talking else bytes(len(data)))
 
     def start(self, input_callback: Callable[[bytes], None]) -> None:
         import sounddevice as sd
@@ -158,11 +235,18 @@ class PushToTalkAudio:
         self._writer.start()
 
     def _write_loop(self, speaker: Any) -> None:
+        playing_since_write: float | None = None
         while not self._stop.is_set():
             try:
-                speaker.write(self._out_queue.get(timeout=0.25))
+                chunk = self._out_queue.get(timeout=0.1)
             except queue.Empty:
-                pass
+                if playing_since_write is not None and time.monotonic() - playing_since_write >= DRAIN_GAP_S:
+                    playing_since_write = None
+                    if self.tracker is not None:
+                        self.tracker.on_output_drained()
+                continue
+            speaker.write(chunk)
+            playing_since_write = time.monotonic()
 
     def stop(self) -> None:
         # abort() rather than stop(): stop() drains the output buffer and can block a blocked
@@ -178,6 +262,8 @@ class PushToTalkAudio:
         self._streams = []
 
     def output(self, audio: bytes) -> None:
+        if self.tracker is not None:
+            self.tracker.on_agent_audio()
         self._out_queue.put(audio)
 
     def interrupt(self) -> None:
@@ -218,12 +304,18 @@ def main() -> None:
 
     client_tools = ClientTools()
     register_tools(client_tools, brain)
-    audio = PushToTalkAudio(device(args.input_device), device(args.output_device))
+    tracker = VoiceStateTracker(bus)
+    audio = PushToTalkAudio(device(args.input_device), device(args.output_device), tracker)
     ended = threading.Event()
 
-    def ptt_toggle() -> dict[str, Any]:
-        on = audio.toggle()
+    def ptt_toggle(on: bool | None = None) -> dict[str, Any]:
+        """Flip the mic, or set it explicitly (press-and-hold sends on=True, then on=False)."""
+        if on is None:
+            on = audio.toggle()
+        else:
+            audio.set_talking(on)
         bus.publish("mic_state", on=on)
+        tracker.on_ptt(on)
         return {"ok": True, "on": on}
 
     brain.ptt_toggle = ptt_toggle  # the dashboard's push-to-talk button calls this
@@ -235,6 +327,7 @@ def main() -> None:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         bus.publish("user_said", text=text, typed=True)
+        tracker.on_user_text()
         return {"ok": True}
 
     brain.send_text = send_text
@@ -246,10 +339,13 @@ def main() -> None:
 
     def on_user(text: str) -> None:
         bus.publish("user_said", text=text)
+        tracker.on_user_text()
         print(f"\n  you: {text}")
 
     def on_disconnect(details: Any) -> None:
         print(f"\nsession ended: {details}")
+        brain.voice_connected = False
+        bus.publish("voice_session", on=False)
         ended.set()
 
     conversation = Conversation(
@@ -264,6 +360,8 @@ def main() -> None:
     )
     bridge.attach(conversation)
     conversation.start_session()
+    brain.voice_connected = True
+    bus.publish("voice_session", on=True)
     print(f"agent {agent_id}   events log: {bus.log_path}")
     print("Enter = toggle mic (OFF now)   s = stop plan   q = quit   other text = message to agent")
 
@@ -293,6 +391,7 @@ def main() -> None:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         print("\n  shutting down: stopping the plan, closing the session")
         brain.executor.stop("voice exit")
+        brain.voice_connected = False
         closer = threading.Thread(target=conversation.end_session, daemon=True)
         closer.start()
         closer.join(timeout=5)

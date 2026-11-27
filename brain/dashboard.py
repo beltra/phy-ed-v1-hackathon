@@ -1,14 +1,16 @@
 """Live dashboard: a stdlib HTTP server that shows what the robot is doing and why.
 
   GET /        the page (brain/dashboard.html)
-  GET /events  Server-Sent Events: every bus event as JSON, history replayed on connect
+  GET /events  Server-Sent Events: every bus event as JSON, history replayed on connect, then
+               an `event: replay_end` marker; transient events (mic_level) are live only
   GET /status  brain.executor.status()
   GET /frame?path=...  a saved JPEG, only from logs/frames/
   GET /stream  MJPEG of camera_hub.latest()
   GET /camera  {has_frame, source, age_s} for the stream caption
+  GET /health  {camera, voice, mosaico} readiness for the header chain
   GET /coverage?skill=ID  brain.feasibility.coverage(skill), or {ok: false}
   GET /static/...  fonts, css and js from brain/static/
-  POST /control/stop, /control/ptt, /control/say {text}  localhost only
+  POST /control/stop, /control/ptt {on?}, /control/say {text}  localhost only
 
 camera_hub contract: latest() -> (jpeg_bytes | None, timestamp, source) with source
 "camera" | "rollout" | "none". The timestamp is read as epoch seconds (time.time());
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import queue
 import random
@@ -88,6 +91,9 @@ class Dashboard:
         self._clients: list[queue.Queue[Event]] = []
         self._clients_lock = threading.Lock()
         self._stopping = threading.Event()
+        self._mosaico_ok: bool | None = None
+        self._last_query: str | None = None
+        brain.bus.subscribe(self._note_mosaico)
         brain.bus.subscribe(self._fan_out)
         self._server = ThreadingHTTPServer((host, port), self._handler())
         self._server.daemon_threads = True
@@ -106,6 +112,27 @@ class Dashboard:
         self._stopping.set()
         self._server.shutdown()
         self._server.server_close()
+
+    def _note_mosaico(self, event: Event) -> None:
+        """Remember whether the last real Mosaico query worked (feasibility is camera-bound, not Mosaico)."""
+        if event.data.get("tool") != "query_mosaico":
+            return
+        if event.kind == "tool_call":
+            self._last_query = (event.data.get("params") or {}).get("query")
+        elif event.kind == "tool_result" and self._last_query != "feasibility":
+            result = event.data.get("result")
+            if isinstance(result, dict):
+                # NoMosaico answers {"available": False} instead of an ok flag.
+                flag = result.get("ok", result.get("available"))
+                if flag is not None:
+                    self._mosaico_ok = bool(flag)
+
+    def health(self) -> dict[str, Any]:
+        return {
+            "camera": self.camera_info(),
+            "voice": {"connected": bool(getattr(self.brain, "voice_connected", False))},
+            "mosaico": {"ok": self._mosaico_ok},
+        }
 
     def _fan_out(self, event: Event) -> None:
         with self._clients_lock:
@@ -169,7 +196,10 @@ class Dashboard:
             return self.brain.executor.stop("gui")
         if name == "ptt":
             toggle = getattr(self.brain, "ptt_toggle", None)
-            return toggle() if callable(toggle) else {"ok": False}
+            if not callable(toggle):
+                return {"ok": False}
+            want = (body or {}).get("on")
+            return toggle(want) if isinstance(want, bool) else toggle()
         return {"ok": False, "error": "unknown control"}
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:
@@ -201,6 +231,8 @@ class Dashboard:
                             self._send(404, b"not found", "text/plain")
                         else:
                             self._send(200, f.read_bytes(), STATIC_TYPES[f.suffix.lower()])
+                    elif url.path == "/health":
+                        self._send(200, json.dumps(dash.health()).encode(), "application/json")
                     elif url.path == "/camera":
                         self._send(200, json.dumps(dash.camera_info()).encode(), "application/json")
                     elif url.path == "/stream":
@@ -289,6 +321,8 @@ class Dashboard:
                     self.end_headers()
                     for e in replay:
                         self.wfile.write(f"data: {_event_json(e)}\n\n".encode())
+                    # The page shows only the current session of a replay, so it must know where it ends.
+                    self.wfile.write(b"event: replay_end\ndata: {}\n\n")
                     self.wfile.flush()
                     while not dash._stopping.is_set():
                         try:
@@ -313,9 +347,10 @@ class Dashboard:
 class DemoCameraHub:
     """Fake camera hub: replays dataset frames (or a synthetic scene) and reports "rollout" while a skill runs."""
 
-    def __init__(self, brain: Brain, dataset: str | None = None, fps: float = 8.0) -> None:
+    def __init__(self, brain: Brain, dataset: str | None = None, fps: float = 8.0, stale_s: float = 0.0) -> None:
         self.brain = brain
         self.fps = fps
+        self.stale_s = stale_s
         self._frames: list[bytes] = [self._synthetic(0)]
         self._n = 0
         self._lock = threading.Lock()
@@ -356,13 +391,14 @@ class DemoCameraHub:
     def latest(self) -> tuple[bytes | None, float, str]:
         with self._lock:
             frame = self._frames[self._n % len(self._frames)]
-        return frame, time.time(), "rollout" if self.brain.executor.busy else "camera"
+        return frame, time.time() - self.stale_s, "rollout" if self.brain.executor.busy else "camera"
 
 
 class _DemoFeasibility:
     """Fake coverage map: demo start positions as a loose cluster."""
 
-    def coverage(self, skill: str) -> dict[str, Any]:
+    def coverage(self, skill: Any) -> dict[str, Any]:
+        skill = skill.id
         rng = random.Random(skill)
         pts = [
             {"x": round(rng.gauss(0.42, 0.07), 3), "y": round(rng.gauss(0.55, 0.06), 3), "sequence": f"claudeo_bisio_demo_episode_{i:06d}"}
@@ -374,9 +410,10 @@ class _DemoFeasibility:
 class _DemoPerception:
     """MockPerception plus the current demo camera frame saved on every call."""
 
-    def __init__(self, inner: Any, hub: DemoCameraHub) -> None:
+    def __init__(self, inner: Any, hub: DemoCameraHub, long_text: bool = False) -> None:
         self.inner = inner
         self.hub = hub
+        self.long_text = long_text
         self.checks = 0
 
     def _frame(self) -> str | None:
@@ -389,7 +426,7 @@ class _DemoPerception:
         return {
             **self.inner.look(question),
             "answer": "The reindeer is on the left of the table, the box is at the right edge.",
-            "reasoning": "A brown figure sits left of centre and a white box is cut off by the right edge.",
+            "reasoning": LONG_REASON if self.long_text else "A brown figure sits left of centre and a white box is cut off by the right edge.",
             "latency_s": 0.8,
             "model": "demo",
             "frame_path": self._frame(),
@@ -398,40 +435,69 @@ class _DemoPerception:
     def check(self, question: str) -> dict[str, Any]:
         self.checks += 1
         if self.checks % 3 == 0:
-            out = {"success": False, "reason": "The reindeer is still on the table."}
+            out = {"success": False, "reason": LONG_REASON if self.long_text else "The reindeer is still on the table."}
         else:
             out = {"success": True, "reason": "The table is clear of the reindeer."}
         return {**out, "frame_path": self._frame()}
 
 
 class _DemoMosaico:
+    def __init__(self, long_numbers: bool = False) -> None:
+        self.long_numbers = long_numbers
+
     def run(self, query: str, skill: Any) -> dict[str, Any]:
         sid = skill.id if skill else None
         base = {"query": query, "skill": sid, "source": "mosaico", "ok": True}
+        big = self.long_numbers
+        demos, runs, passed, typical = (128, 23, 17, 123.4) if big else (10, 3, 2, 16.7)
         durations = [16.2, 17.1, 15.4, 18.9, 16.7, 14.3, 19.8, 16.0, 17.5, 15.9]
+        if big:
+            durations = [d * 7 for d in durations]
         if query == "demo_count":
-            return {**base, "demo_count": 10, "summary": "10 demos"}
+            return {**base, "demo_count": demos, "summary": f"{demos} demos"}
         if query == "typical_duration":
-            return {**base, "demo_count": 10, "median_s": 16.7, "min_s": 14.3, "max_s": 19.8, "durations_s": durations}
+            return {**base, "demo_count": demos, "median_s": typical, "min_s": min(durations), "max_s": max(durations), "durations_s": durations}
         if query == "success_rate":
-            return {**base, "eval_runs": 3, "successes": 2, "success_rate": 0.667}
+            return {**base, "eval_runs": runs, "successes": passed, "success_rate": round(passed / runs, 3)}
         if query == "difficulty":
             return {
                 **base,
                 "label": "medium",
                 "score": 1.0,
-                "evidence": {"demo_count": 10, "eval_runs": 3, "success_rate": 0.667, "duration_cv": 0.09, "mean_attempts": 1.33},
+                "evidence": {"demo_count": demos, "eval_runs": runs, "success_rate": round(passed / runs, 3), "duration_cv": 0.09, "mean_attempts": 1.33},
             }
-        return {**base, "datasets": [], "total_demos": 10, "eval_runs": 3}
+        if big:
+            return {**base, "ok": False, "error": "mosaico unreachable"}
+        return {**base, "datasets": [], "total_demos": demos, "eval_runs": runs}
 
 
-def _demo_feasibility(cycle: int, skill: str) -> dict[str, Any]:
+LONG_REASON = (
+    "A small brown figure with a red scarf sits left of centre on the grey mat, a white box is cut off by the "
+    "right edge of the picture, and the arm's orange wrist partly hides the lower part of the table."
+)
+LONG_SUMMARY = (
+    "Further right than any demo it was trained on, and close to the edge of the camera view, so it may "
+    "reach short of the box or knock the figure over before it gets a grip."
+)
+LONG_USER = (
+    "Could you put the reindeer in the box first, then the gingerbread snowman, and after that tidy "
+    "up whatever is left on the table so it looks nice for the judges."
+)
+LONG_AGENT = (
+    "The reindeer is further right than any of my demos, so I may struggle with the grip, but I will try it "
+    "first, then the snowman, and I will check each one with the camera before I carry on to the next."
+)
+
+
+def _demo_feasibility(cycle: int, skill: str, long_text: bool = False) -> dict[str, Any]:
     verdicts = [
         ("familiar", 0.42, 0.55, 0.03, True, "Familiar spot: close to several demos."),
         ("edge", 0.62, 0.62, 0.12, True, "Near the edge of the demo area; it may struggle."),
         ("unfamiliar", 0.86, 0.3, 0.38, False, "Further right than any demo; it may not manage."),
     ]
     verdict, x, y, dist, inside, summary = verdicts[cycle % 3]
+    if long_text:
+        summary = LONG_SUMMARY
     return {
         "ok": True, "skill": skill, "target": skill.rsplit("_", 1)[-1], "verdict": verdict,
         "position": {"x": x, "y": y}, "nearest_demo_distance": dist, "inside_demo_area": inside,
@@ -439,38 +505,79 @@ def _demo_feasibility(cycle: int, skill: str) -> dict[str, Any]:
     }
 
 
-def _demo_loop(brain: Brain, hub: DemoCameraHub) -> None:
+def _demo_loop(brain: Brain, hub: DemoCameraHub, long_text: bool = False) -> None:
     ids = list(brain.skills)[:3]
-    brain.perception = brain.executor.perception = _DemoPerception(brain.perception, hub)
-    brain.mosaico = _DemoMosaico()
+    bus = brain.bus
+    brain.perception = brain.executor.perception = _DemoPerception(brain.perception, hub, long_text)
+    brain.mosaico = _DemoMosaico(long_text)
     mic = {"on": False}
 
-    def ptt() -> dict[str, Any]:
-        mic["on"] = not mic["on"]
-        brain.bus.publish("mic_state", on=mic["on"])
+    def pill(state: str, **extra: Any) -> None:
+        bus.publish("voice_state", state=state, **extra)
+
+    def ptt(on: bool | None = None) -> dict[str, Any]:
+        mic["on"] = (not mic["on"]) if on is None else on
+        bus.publish("mic_state", on=mic["on"])
+        pill("listening" if mic["on"] else "idle")
         return {"ok": True, "on": mic["on"]}
 
+    def say(text: str, seconds: float, latency_ms: int | None = None) -> None:
+        extra = {"latency_ms": latency_ms} if latency_ms is not None else {}
+        pill("speaking", **extra)
+        bus.publish("agent_said", text=text)
+        time.sleep(seconds)
+        pill("idle")
+
+    def type_text(text: str) -> dict[str, Any]:
+        bus.publish("user_said", text=text, typed=True)
+        pill("thinking")
+        return {"ok": True}
+
     brain.ptt_toggle = ptt
-    brain.bus.publish("mic_state", on=False)
-    brain.bus.publish("agent_said", text="Hello. Tell me what to move.")
+    brain.send_text = type_text
+    brain.voice_connected = not long_text
+    bus.publish("voice_session", on=True)
+    bus.publish("mic_state", on=False)
+    say("[happy] Hello. Tell me what to move.", 2.0)
     cycle = 0
     while True:
-        brain.bus.publish("user_said", text="Put the reindeer in the box, then the snowman.")
+        ptt(True)
+        for i in range(25):
+            bus.publish("mic_level", transient=True, rms=round(0.04 + 0.12 * abs(math.sin(i / 2.3)), 3))
+            time.sleep(0.1)
+        ptt(False)
+        bus.publish("user_said", text=LONG_USER if long_text else "Put the reindeer in the box, then the snowman.")
+        pill("thinking")
+        time.sleep(1.2)
         brain.call("look", {"question": "What is on the table?"})
-        brain.bus.publish("tool_call", tool="query_mosaico", params={"query": "feasibility", "skill": ids[0]})
-        brain.bus.publish("tool_result", tool="query_mosaico", result=_demo_feasibility(cycle, ids[0]))
-        for q in ("demo_count", "typical_duration", "success_rate", "difficulty"):
+        bus.publish("tool_call", tool="query_mosaico", params={"query": "feasibility", "skill": ids[0]})
+        bus.publish("tool_result", tool="query_mosaico", result=_demo_feasibility(cycle, ids[0], long_text))
+        for q in ("demo_count", "typical_duration", "success_rate", "difficulty", "overview"):
             brain.call("query_mosaico", {"query": q, "skill": ids[0]})
-        brain.bus.publish("agent_said", text="The reindeer is further right than my demos, so I may struggle. I will try anyway.")
+        say(LONG_AGENT if long_text else "[thoughtful] The reindeer is further right than my demos, so I may struggle. I will try anyway.", 3.0, latency_ms=1180)
         brain.call("run_plan", {"steps": ids})
         while brain.executor.busy:
             time.sleep(0.5)
-        brain.bus.publish("agent_said", text="All done. Anything else?")
-        ptt()
-        time.sleep(2)
-        ptt()
+        say("All done. Anything else?", 2.0)
+        if cycle % 2 == 1:
+            type_text("How many demos do you have for the snowman?")
+            time.sleep(1.0)
+            say("Ten demos, all recorded on the same table.", 2.5, latency_ms=900)
         time.sleep(3)
         cycle += 1
+
+
+def _use_long_skills(brain: Brain) -> None:
+    """Put three skills with long names first in the registry (in place, the executor shares the dict)."""
+    from dataclasses import replace
+
+    base = list(brain.skills.values())[0]
+    names = ["pick_place_gingerbreadsnowmanfigurine", "carefully_rearrange_the_whole_holiday_table_setting", "pick_place_extralargereindeerwithantlers"]
+    longs = {n: replace(base, id=n, target=n.rsplit("_", 1)[-1]) for n in names}
+    rest = list(brain.skills.items())
+    brain.skills.clear()
+    brain.skills.update(longs)
+    brain.skills.update(rest)
 
 
 def main() -> None:
@@ -481,19 +588,23 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--demo", action="store_true", help="fake camera, coverage and a looping mock plan, so the page can be checked alone")
+    ap.add_argument("--demo-long", action="store_true", help="--demo with long names, sentences and numbers and unhealthy readiness, to check text fit")
     args = ap.parse_args()
+    args.demo = args.demo or args.demo_long
     if args.demo:
         args.mock_speed = min(args.mock_speed, 8.0)
     args.dashboard_port = 0  # this entry point builds its own Dashboard, with the camera hub
     brain = build_brain(args)
-    hub = DemoCameraHub(brain, args.frames_dataset) if args.demo else None
+    hub = DemoCameraHub(brain, args.frames_dataset, stale_s=30.0 if args.demo_long else 0.0) if args.demo else None
     if args.demo:
         brain.feasibility = _DemoFeasibility()
+    if args.demo_long:
+        _use_long_skills(brain)
     dash = Dashboard(brain, hub, args.host, args.port).start()
     print(f"dashboard: http://{args.host}:{dash.port}/")
     try:
         if args.demo:
-            _demo_loop(brain, hub)
+            _demo_loop(brain, hub, args.demo_long)
         else:
             threading.Event().wait()
     except KeyboardInterrupt:
