@@ -69,6 +69,10 @@ def to_client_tool(spec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+TURN_TIMEOUT_S = -1
+MAX_SESSION_S = 3600
+
+
 def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[str, Any]:
     tools = [to_client_tool(s) for s in tool_specs(load_registry())]
     return {
@@ -83,6 +87,10 @@ def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[s
             },
         },
         "tts": {"voice_id": voice_id, "model_id": tts_model},
+        # Push-to-talk sends silence while the mic is off, which the server counts as the user
+        # not answering: with the default 7 s turn_timeout the agent asks "are you still there?".
+        "turn": {"turn_timeout": TURN_TIMEOUT_S, "silence_end_call_timeout": -1},
+        "conversation": {"max_duration_seconds": MAX_SESSION_S},
     }
 
 

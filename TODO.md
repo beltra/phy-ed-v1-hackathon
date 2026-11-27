@@ -18,12 +18,6 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   -> `brain/app.py` `_ingest_outcomes`, `brain/mosaico_q.py` `ingest_rollout`
 - [ ] PoC run on the arm with the reindeer checkpoint (`just demo`). [HW]
   **Done when:** the full script runs end to end and `docs/robot_runs.md` records it.
-- [ ] Agent polish: no "are you still there" silence prompt; no narration of tool calls.
-  **Done when:** a mock voice session shows neither.
-  -> `scripts/create_agent.py`, `brain/agent_prompt.md`
-- [ ] Voice shutdown: Ctrl-C hangs in `PushToTalkAudio.stop` (writer join) and needs a second Ctrl-C.
-  **Done when:** one Ctrl-C or `q` exits cleanly with the plan stopped.
-  -> `brain/voice.py`
 - [ ] GUI review fixes (MADE alignment, theme icon, typed message box).
   **Done when:** fixes from the review are in and screenshots in `docs/gui/` are refreshed.
   -> `brain/dashboard.html`, `brain/static/`

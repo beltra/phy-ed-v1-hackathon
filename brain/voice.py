@@ -18,6 +18,7 @@ import json
 import os
 import queue
 import select
+import signal
 import sys
 import threading
 import time
@@ -164,12 +165,16 @@ class PushToTalkAudio:
                 pass
 
     def stop(self) -> None:
+        # abort() rather than stop(): stop() drains the output buffer and can block a blocked
+        # write in the writer thread, which then hangs shutdown. The writer is a daemon thread
+        # and exits on _stop, so it is not joined.
         self._stop.set()
-        if self._writer is not None:
-            self._writer.join(timeout=2)
         for stream in self._streams:
-            stream.stop()
-            stream.close()
+            try:
+                stream.abort()
+                stream.close()
+            except Exception:
+                pass
         self._streams = []
 
     def output(self, audio: bytes) -> None:
@@ -284,9 +289,13 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        # A second Ctrl-C during shutdown must not leave the arm running: stop the plan first.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        print("\n  shutting down: stopping the plan, closing the session")
         brain.executor.stop("voice exit")
-        conversation.end_session()
-        conversation.wait_for_session_end()
+        closer = threading.Thread(target=conversation.end_session, daemon=True)
+        closer.start()
+        closer.join(timeout=5)
 
 
 if __name__ == "__main__":

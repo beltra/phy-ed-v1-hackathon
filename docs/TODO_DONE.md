@@ -11,3 +11,5 @@
   Live mock session worked end to end (tool results must be JSON strings).
 - [x] Dashboard: live camera, coverage overlay, plan, conversation, Mosaico card, Stop and Talk.
 - [x] One-command demo: `just demo [robot|mock]`.
+- [x] Agent polish: turn_timeout -1 (no "are you still there" with push-to-talk silence), max session 1 h, prompt forbids announcing tool calls.
+- [x] Voice shutdown: one Ctrl-C or `q` stops the plan and exits (streams aborted, writer not joined).
