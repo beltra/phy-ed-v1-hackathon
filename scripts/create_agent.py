@@ -1,0 +1,131 @@
+"""Create or update the ElevenLabs voice agent from the brain's tool specs.
+
+  uv run python scripts/create_agent.py            # create, or update if ELEVENLABS_AGENT_ID is set
+  uv run python scripts/create_agent.py --dry-run  # print the tool names and config summary only
+
+Reads ELEVENLABS_API_KEY from .env / the environment. After a create, the new agent id is
+written into the ELEVENLABS_AGENT_ID line of .env.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from dotenv import load_dotenv  # noqa: E402
+
+from brain.registry import load_registry  # noqa: E402
+from brain.tools import tool_specs  # noqa: E402
+
+AGENT_NAME = "claudeo_bisio robot"
+PROMPT_PATH = REPO_ROOT / "brain" / "agent_prompt.md"
+ENV_PATH = REPO_ROOT / ".env"
+
+# Fast, non-deprecated entry of GET /v1/convai/llm/list with a "fast" service tier.
+DEFAULT_LLM = "gemini-3.5-flash"
+# Premade "George" voice, the default in the ElevenLabs agent docs.
+DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
+DEFAULT_TTS_MODEL = "eleven_v4_turbo"
+FIRST_MESSAGE = "Ready. What should I do?"
+
+# look() runs a VLM call; everything else answers from local state.
+RESPONSE_TIMEOUT_SECS = {"look": 60}
+DEFAULT_RESPONSE_TIMEOUT_SECS = 20
+
+
+def _with_descriptions(schema: dict[str, Any], fallback: str) -> dict[str, Any]:
+    """Return a copy in which every property carries a description (the API rejects bare leaves)."""
+    out = dict(schema)
+    if "properties" in out:
+        out["properties"] = {k: _with_descriptions(v, k.replace("_", " ")) for k, v in out["properties"].items()}
+    if "items" in out:
+        out["items"] = _with_descriptions(out["items"], fallback)
+    if out.get("type") != "object" and not out.get("description"):
+        out["description"] = fallback
+    return out
+
+
+def to_client_tool(spec: dict[str, Any]) -> dict[str, Any]:
+    """Convert a brain tool spec into an ElevenLabs client-tool definition.
+
+    The API accepts the same JSON-schema subset the specs use (object / array / string with
+    enum and description), so `parameters` passes through, except that every leaf must carry a description. expects_response makes
+    the agent wait for the tool result before it speaks.
+    """
+    return {
+        "type": "client",
+        "name": spec["name"],
+        "description": spec["description"],
+        "parameters": _with_descriptions(spec["parameters"], spec["name"]),
+        "expects_response": True,
+        "response_timeout_secs": RESPONSE_TIMEOUT_SECS.get(spec["name"], DEFAULT_RESPONSE_TIMEOUT_SECS),
+    }
+
+
+def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[str, Any]:
+    tools = [to_client_tool(s) for s in tool_specs(load_registry())]
+    return {
+        "agent": {
+            "first_message": FIRST_MESSAGE,
+            "language": "en",
+            "prompt": {
+                "prompt": PROMPT_PATH.read_text(),
+                "llm": llm,
+                "temperature": 0.3,
+                "tools": tools,
+            },
+        },
+        "tts": {"voice_id": voice_id, "model_id": tts_model},
+    }
+
+
+def write_agent_id(agent_id: str, env_path: Path = ENV_PATH) -> None:
+    """Set the ELEVENLABS_AGENT_ID line in .env (append it if missing) without echoing the file."""
+    text = env_path.read_text() if env_path.exists() else ""
+    line = f"ELEVENLABS_AGENT_ID={agent_id}"
+    if re.search(r"^ELEVENLABS_AGENT_ID=.*$", text, flags=re.M):
+        text = re.sub(r"^ELEVENLABS_AGENT_ID=.*$", line, text, flags=re.M)
+    else:
+        text = text + ("" if text.endswith("\n") or not text else "\n") + line + "\n"
+    env_path.write_text(text)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--llm", default=DEFAULT_LLM)
+    ap.add_argument("--voice-id", default=DEFAULT_VOICE_ID)
+    ap.add_argument("--tts-model", default=DEFAULT_TTS_MODEL)
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    load_dotenv(ENV_PATH)
+    config = build_conversation_config(args.llm, args.voice_id, args.tts_model)
+    names = [t["name"] for t in config["agent"]["prompt"]["tools"]]
+    if args.dry_run:
+        print(f"llm={args.llm} voice={args.voice_id} tts={args.tts_model}\ntools: {', '.join(names)}")
+        return
+
+    from elevenlabs import ElevenLabs
+
+    client = ElevenLabs()
+    agent_id = os.environ.get("ELEVENLABS_AGENT_ID", "").strip()
+    if agent_id:
+        client.conversational_ai.agents.update(agent_id, name=AGENT_NAME, conversation_config=config)
+        print(f"updated agent {agent_id}")
+    else:
+        agent_id = client.conversational_ai.agents.create(name=AGENT_NAME, conversation_config=config).agent_id
+        write_agent_id(agent_id)
+        print(f"created agent {agent_id} (written to .env)")
+    print(f"tools: {', '.join(names)}")
+    print(f"dashboard: https://elevenlabs.io/app/agents/agents/{agent_id}")
+
+
+if __name__ == "__main__":
+    main()

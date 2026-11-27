@@ -1,0 +1,150 @@
+"""Wire a Brain from command-line choices (mock or real backends)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import threading
+
+from dotenv import load_dotenv
+
+from brain.events import Event, EventBus
+from brain.executor import PlanExecutor
+from brain.perception import MockPerception
+from brain.registry import REPO_ROOT, load_registry
+from brain.runner import MockRunner
+from brain.tools import Brain, NoMosaico
+
+DEMO_DATASET = os.path.expanduser("~/mosaico/data/claudeo_bisio_pick_reindeer")
+
+
+def add_backend_args(ap: argparse.ArgumentParser) -> None:
+    g = ap.add_argument_group("backends")
+    g.add_argument("--runner", choices=["mock", "rollout"], default="mock")
+    g.add_argument("--perception", choices=["mock", "claude-api", "claude-cli"], default="mock")
+    g.add_argument("--frames", choices=["camera", "dataset", "scene"], default="camera",
+                   help="camera: live top camera; dataset: one stored frame; scene: a demo episode "
+                        "replayed around each mock skill (before / during / after)")
+    g.add_argument("--frames-dataset", default=DEMO_DATASET)
+    g.add_argument("--frames-episode", type=int, default=0)
+    g.add_argument("--frames-which", default="last", help="first | last | frame index")
+    g.add_argument("--vlm-model", default="claude-opus-5-5")
+    g.add_argument("--mosaico", choices=["none", "local"], default="none",
+                   help="local = MOSAICO_HOST/MOSAICO_PORT from .env")
+    g.add_argument("--ingest-rollouts", action="store_true",
+                   help="ingest each recorded rollout into Mosaico with its checked outcome")
+    g.add_argument("--feasibility", action=argparse.BooleanOptionalAction, default=None,
+                   help="feasibility check from demo coverage (default: on unless perception is mock)")
+    g.add_argument("--dashboard-port", type=int, default=8765, help="0 disables the dashboard")
+    g.add_argument("--mock-speed", type=float, default=5.0, help="mock runner time compression")
+    g.add_argument("--mock-fail", default="", help="comma-separated skill ids the mock runner fails")
+    g.add_argument("--dry-run", action="store_true",
+                   help="rollout runner prints commands instead of moving the arm")
+
+
+def _camera_hub():
+    """The hub owns the top camera between skills; perception, feasibility and the GUI share it."""
+    from brain.camera_hub import CameraHub
+
+    hub = CameraHub(
+        index=int(os.environ.get("TOP_CAM", "0")),
+        width=int(os.environ.get("CAM_W", "640")),
+        height=int(os.environ.get("CAM_H", "480")),
+        fourcc=os.environ.get("CAM_FOURCC", "MJPG"),
+    )
+    hub.start()
+    return hub
+
+
+def _dataset_frames(args: argparse.Namespace):
+    from brain.frames import DatasetFrameSource
+
+    which = int(args.frames_which) if args.frames_which.isdigit() else args.frames_which
+    return DatasetFrameSource(args.frames_dataset, episode=args.frames_episode, which=which)
+
+
+def _ingest_outcomes(bus: EventBus, mosaico) -> None:
+    """Rollouts are ingested after the camera check: Mosaico metadata is immutable after ingest."""
+
+    def on_event(e: Event) -> None:
+        if e.kind not in ("check_passed", "check_failed") or not e.data.get("dataset_root"):
+            return
+
+        def work() -> None:
+            r = mosaico.ingest_rollout(
+                e.data["dataset_root"],
+                skill=e.data["skill"],
+                success=e.kind == "check_passed",
+                checkpoint=e.data.get("checkpoint") or "",
+                attempt=int(e.data.get("attempt", 1)),
+            )
+            bus.publish("rollout_ingested", skill=e.data["skill"], result=r)
+
+        threading.Thread(target=work, name="ingest", daemon=True).start()
+
+    bus.subscribe(on_event)
+
+
+def build_brain(args: argparse.Namespace) -> Brain:
+    load_dotenv(REPO_ROOT / ".env")
+    skills = load_registry()
+    bus = EventBus()
+
+    uses_camera = args.perception != "mock" or args.feasibility
+    camera_hub = _camera_hub() if args.frames == "camera" and (uses_camera or args.runner == "rollout") else None
+    if args.frames == "scene":
+        from brain.mock_scene import MockSceneHub
+
+        camera_hub = MockSceneHub(args.frames_dataset, bus, skills, args.mock_speed, episode=args.frames_episode)
+    frames = camera_hub if camera_hub is not None else (_dataset_frames(args) if args.frames == "dataset" else None)
+
+    if args.runner == "rollout":
+        from brain.runner_rollout import RolloutRunner
+
+        runner = RolloutRunner(
+            dry_run=args.dry_run,
+            camera_hub=camera_hub,
+            callback=lambda kind, data: bus.publish(f"runner_{kind}", **data),
+        )
+    else:
+        runner = MockRunner(speed=args.mock_speed, fail_skills=set(filter(None, args.mock_fail.split(","))))
+
+    if args.perception == "mock":
+        perception = MockPerception()
+    else:
+        from brain.perception_claude import ClaudePerception
+
+        backend = "api" if args.perception == "claude-api" else "cli"
+        perception = ClaudePerception(frames, model=args.vlm_model, backend=backend)
+
+    if args.mosaico == "local":
+        from brain.mosaico_q import MosaicoQueries
+
+        mosaico = MosaicoQueries()
+        # Warm the metadata cache: a cold overview takes about 1.4 s on the local stack.
+        warm = mosaico.run("overview", None)
+        if not warm.get("ok"):
+            print(f"mosaico warm-up failed: {warm}")
+    else:
+        mosaico = NoMosaico()
+
+    feasibility = None
+    if (args.feasibility if args.feasibility is not None else args.perception != "mock") and frames is not None:
+        from brain.detector import DefaultDetector
+        from brain.feasibility import FeasibilityChecker
+
+        feasibility = FeasibilityChecker(frames, DefaultDetector())
+
+    executor = PlanExecutor(skills, runner, perception, bus)
+    brain = Brain(skills, executor, perception, bus, mosaico, feasibility=feasibility)
+    brain.camera_hub = camera_hub
+
+    if args.ingest_rollouts and args.mosaico != "none":
+        _ingest_outcomes(bus, mosaico)
+    if args.dashboard_port:
+        from brain.dashboard import Dashboard
+
+        dash = Dashboard(brain, camera_hub=camera_hub, port=args.dashboard_port)
+        dash.start()
+        print(f"dashboard: http://127.0.0.1:{dash.port}/")
+    return brain

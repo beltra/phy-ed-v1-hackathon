@@ -1,0 +1,30 @@
+[project]
+name = "hackaton-claudeobisio"
+version = "0.1.0"
+description = "Brain, perception and voice for team claudeo_bisio at Mosaico Physical Education Vol. 1"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "lerobot[feetech,dataset,training,viz,deepdiff-dep]==0.7.0",
+    # `mosaico inject lerobot` exists only on main (0.8.0), not on PyPI 0.7.0
+    "mosaicolabs[cli]",
+    "elevenlabs>=2.79,<3",
+    "anthropic>=0.70",
+    "python-dotenv>=1.0",
+    "pyyaml>=6",
+    # Linux needs `apt install libportaudio2`
+    "sounddevice>=0.5",
+    "pytest>=8",
+    "transformers>=5.24.1",
+]
+
+[tool.uv]
+package = false
+# lerobot 0.7.0 needs av<16; mosaicolabs main asks av>=17 only for video topics, which we skip (video=false).
+override-dependencies = ["av>=15.0.0,<16.0.0"]
+
+[tool.uv.sources]
+mosaicolabs = { git = "https://github.com/mosaico-labs/mosaico", subdirectory = "mosaico-sdk-py", rev = "59bbbdeb5ada5ec707ea1aba952cc65fe2f82267" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

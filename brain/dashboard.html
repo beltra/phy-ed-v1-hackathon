@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claudeo_bisio operator</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><h1>claudeo_bisio</h1><span>Physical Education Vol. 1</span></div>
+    <div class="top-actions">
+      <span class="conn" id="conn">Connecting</span>
+      <button class="btn ghost" id="detailsBtn" aria-pressed="false">Show details</button>
+      <button class="btn ghost" id="themeBtn" aria-label="Switch theme">Dark</button>
+      <button class="btn talk" id="talkBtn" aria-pressed="false"><i class="mic-dot"></i><span id="talkLabel">Talk</span></button>
+      <button class="btn stop" id="stopBtn">Stop</button>
+    </div>
+  </header>
+
+  <section class="state" id="state" data-phase="idle" aria-live="polite">
+    <div class="state-main">
+      <i class="dot" id="stateDot"></i>
+      <div>
+        <div class="state-label" id="stateLabel">Idle</div>
+        <div class="state-sub" id="stateSub">Waiting for a plan</div>
+      </div>
+      <div class="state-pct" id="statePct" hidden><span id="pctNum">0</span><small>%</small></div>
+    </div>
+    <ol class="plan" id="plan"><li class="plan-empty">No plan yet. Ask the robot to move something.</li></ol>
+  </section>
+
+  <main class="main">
+    <section class="card see">
+      <div class="card-head">
+        <h2>What I see</h2>
+        <div class="stream-meta"><span class="chip-src" id="srcChip">No camera</span><span class="age" id="ageText"></span></div>
+      </div>
+      <div class="stage" id="stage">
+        <div class="frame" id="frame">
+          <img id="stream" alt="Top camera, live" hidden>
+          <svg id="overlay" aria-hidden="true"></svg>
+          <div class="no-cam" id="noCam">No camera picture yet</div>
+        </div>
+      </div>
+      <div class="feas" id="feas" hidden></div>
+      <div class="answer" id="answer">
+        <div class="answer-empty">The robot has not looked at the table yet.</div>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <section class="card talk">
+        <div class="card-head"><h2>Conversation</h2></div>
+        <div class="feed" id="feed"><div class="feed-empty">Press Talk and say what to move.</div></div>
+      </section>
+      <section class="card mq">
+        <div class="card-head"><h2>From Mosaico</h2><span class="mq-skill" id="mqSkill"></span></div>
+        <div id="mqBody"><div class="feed-empty">Nothing asked yet. Ask how hard a task is.</div></div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="details" id="details" hidden>
+    <div class="details-head"><h2>Raw events</h2><span id="count">0</span></div>
+    <pre id="log"></pre>
+  </section>
+</div>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>

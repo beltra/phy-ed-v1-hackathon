@@ -1,0 +1,49 @@
+# claudeo_bisio brain: `just` lists recipes. Keys and addresses come from .env.
+set dotenv-load
+
+default:
+    @just --list
+
+# unit tests (mocks only, no hardware or network)
+test:
+    uv run pytest -q
+
+# local Mosaico stack (lives in ~/mosaico)
+mosaico-up:
+    cd ~/mosaico && just mosaico-up
+
+# create or update the ElevenLabs agent from skills.yaml, the tool specs and brain/agent_prompt.md
+agent:
+    uv run python scripts/create_agent.py
+
+# GUI only, fake camera and a looping mock plan (no keys, no Mosaico)
+gui-demo:
+    uv run python -m brain.dashboard --demo
+
+# text console, everything real except the arm: Claude perception, replayed demo scene, local Mosaico, GUI
+console-mock:
+    uv run python -m brain.console --runner mock --perception claude-api --frames scene --mosaico local
+
+# voice session, everything real except the arm (same backends as console-mock)
+voice-mock:
+    uv run python -m brain.voice --runner mock --perception claude-api --frames scene --mosaico local
+
+# voice on the real arm: live top camera, lerobot-rollout per skill, outcomes ingested to Mosaico
+voice-robot:
+    uv run python -m brain.voice --runner rollout --perception claude-api --frames camera --mosaico local --ingest-rollouts
+
+# print the lerobot-rollout command for each skill without moving the arm
+robot-dry-run:
+    uv run python -m brain.console --runner rollout --dry-run --perception mock --frames camera --dashboard-port 0
+
+# perception accuracy and latency on demo frames
+eval-perception *models="claude-haiku-5-5 claude-opus-5-5":
+    uv run python scripts/eval_perception.py --backend api --model {{models}}
+
+# rebuild the demo start-position map from Mosaico (after ingesting new demos)
+coverage skill="pick_place_reindeer":
+    uv run python scripts/build_coverage.py {{skill}}
+
+# THE DEMO: checks, Mosaico, GUI opened in the browser, voice session. mode = robot | mock
+demo mode="robot" *args:
+    bash scripts/demo.sh {{mode}} {{args}}

@@ -1,0 +1,38 @@
+# One entry per skill the brain can run. The id is the enum the voice agent sees.
+# task: the exact --dataset.single_task string used when recording (language-conditioned
+#   policies are conditioned on it verbatim).
+# checkpoint: path (~ expanded, relative to this repo otherwise); null means not trained yet (the real runner refuses it).
+# dataset: Mosaico base name of the demos (sequences <dataset>_episode_NNNNNN).
+# duration_s: rollout length; ACT has no done signal, so a skill ends on this timeout.
+# check: yes means success. The top camera sees only the edge of the box, so checks ask
+#   whether the target left the table until the box is moved into view.
+defaults:
+  retries: 1
+skills:
+  pick_place_reindeer:
+    skill: pick_place
+    target: reindeer
+    task: "Pick up the reindeer and put it in the box"
+    checkpoint: ~/mosaico/outputs/train/act_reindeer_pipetest/checkpoints/last/pretrained_model
+    dataset: claudeo_bisio_pick_reindeer
+    duration_s: 25
+    aliases: [reindeer, deer, rudolph]
+    check: "Is the reindeer gone from the table?"
+  pick_place_snowman:
+    skill: pick_place
+    target: snowman
+    task: "Pick up the snowman and put it in the box"
+    checkpoint: null
+    dataset: claudeo_bisio_pick_snowman
+    duration_s: 25
+    aliases: [snowman]
+    check: "Is the snowman gone from the table?"
+  pick_place_santa:
+    skill: pick_place
+    target: santa
+    task: "Pick up Santa and put it in the box"
+    checkpoint: null
+    dataset: claudeo_bisio_pick_santa
+    duration_s: 25
+    aliases: [santa, santa claus, father christmas]
+    check: "Is Santa gone from the table?"
