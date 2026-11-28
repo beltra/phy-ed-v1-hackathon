@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from brain.events import Event, EventBus
 from brain.executor import PlanExecutor
 from brain.perception import MockPerception
-from brain.registry import REPO_ROOT, load_registry
+from brain.registry import REPO_ROOT, load_registry, with_demo_durations
 from brain.runner import MockRunner
 from brain.tools import Brain, NoMosaico
 
@@ -34,6 +34,8 @@ def add_backend_args(ap: argparse.ArgumentParser) -> None:
                    help="model for look(): describing the table is on the voice reply path, so it uses the faster model")
     g.add_argument("--mosaico", choices=["none", "local"], default="none",
                    help="local = MOSAICO_HOST/MOSAICO_PORT from .env")
+    g.add_argument("--durations-from-mosaico", action=argparse.BooleanOptionalAction, default=True,
+                   help="set each skill's rollout length from its slowest demo in Mosaico (+10%%)")
     g.add_argument("--ingest-rollouts", action="store_true",
                    help="ingest each recorded rollout into Mosaico with its checked outcome")
     g.add_argument("--feasibility", action=argparse.BooleanOptionalAction, default=None,
@@ -129,6 +131,12 @@ def build_brain(args: argparse.Namespace) -> Brain:
         warm = mosaico.run("overview", None)
         if not warm.get("ok"):
             print(f"mosaico warm-up failed: {warm}")
+        if args.durations_from_mosaico:
+            # skills is shared by the runner, executor, mock scene and Brain, so update it in place.
+            report = with_demo_durations(skills, mosaico)
+            bus.publish("skill_durations", skills=report)
+            for skill_id, r in report.items():
+                print(f"duration {skill_id}: {r['duration_s']:g} s from {r['source']}")
     else:
         mosaico = NoMosaico()
 

@@ -3,7 +3,8 @@
 #   policies are conditioned on it verbatim).
 # checkpoint: path (~ expanded, relative to this repo otherwise); null means not trained yet (the real runner refuses it).
 # dataset: Mosaico base name of the demos (sequences <dataset>_episode_NNNNNN).
-# duration_s: rollout length; ACT has no done signal, so a skill ends on this timeout.
+# duration_s: rollout length; ACT has no done signal, so a skill ends on this timeout. With
+#   Mosaico connected it is replaced at startup by the slowest demo + 10%; this value is the fallback.
 # check: yes means success. The top camera sees only the edge of the box, so checks ask
 #   whether the target left the table until the box is moved into view.
 defaults:

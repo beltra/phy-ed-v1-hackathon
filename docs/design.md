@@ -78,6 +78,9 @@ operator --speech--> ElevenLabs agent (STT -> LLM -> TTS)
 - `query_mosaico` answers from real data only: demo count, typical duration, last run,
   success rate, **difficulty** (a transparent score from success rate, duration spread,
   demo count and retries, returned with its evidence and rule) and **feasibility**.
+- **Skill durations** come from the demos: at startup each skill's rollout length is set to its
+  slowest demonstration in Mosaico + 10% (ACT has no done signal, so the rollout ends on time).
+  A skill without demos keeps the `skills.yaml` value.
 - **Feasibility** ("the reindeer is further left than any of my demos, I may not manage"):
   the start position of the target in the first frame of each demo, read from Mosaico and
   located by a fast local detector, forms a coverage map; the current position is compared
