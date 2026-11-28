@@ -23,16 +23,16 @@ skills:
     target: snowman
     task: "Pick up the snowman and put it in the box"
     checkpoint: null
-    dataset: claudeo_bisio_pick_snowman
+    dataset: claudeo_bisio_pick_snowman_t2
     duration_s: 25
     aliases: [snowman]
     check: "Is the snowman gone from the table?"
   pick_place_santa:
     skill: pick_place
     target: santa
-    task: "Pick up Santa and put it in the box"
+    task: "Pick up santa and put it in the box"
     checkpoint: null
-    dataset: claudeo_bisio_pick_santa
+    dataset: claudeo_bisio_pick_santa_t2
     duration_s: 25
     aliases: [santa, santa claus, father christmas]
     check: "Is Santa gone from the table?"
