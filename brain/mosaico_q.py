@@ -130,7 +130,8 @@ class MosaicoQueries:
     def _connect(self) -> Any:
         from mosaicolabs import MosaicoClient
 
-        return MosaicoClient.connect(host=self.host, port=self.port)
+        # The organisers' server may require a key; an empty or missing key connects without one.
+        return MosaicoClient.connect(host=self.host, port=self.port, api_key=os.environ.get("MOSAICO_API_KEY") or None)
 
     def close(self) -> None:
         with self._lock:
@@ -355,7 +356,14 @@ class MosaicoQueries:
             "attempt": int(attempt),
             **(extra_metadata or {}),
         }
-        env = {**os.environ, "MOSAICO_HOST": self.host, "MOSAICO_PORT": str(self.port)}
+        # The mosaico CLI selects its server from MOSAICO_DAEMON_URL (then MOSAICO_PROFILE, then the
+        # config file default), not from MOSAICO_HOST; without it ingest goes to the default profile.
+        env = {
+            **os.environ,
+            "MOSAICO_HOST": self.host,
+            "MOSAICO_PORT": str(self.port),
+            "MOSAICO_DAEMON_URL": f"{self.host}:{self.port}",
+        }
         uv = ["uv", "run", "--project", str(self.prep_dir)]
         try:
             check = subprocess.run(

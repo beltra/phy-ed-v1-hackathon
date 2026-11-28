@@ -40,8 +40,17 @@ if ss -ltn 2>/dev/null | grep -q ":${PORT} "; then
     die "port ${PORT} is busy (another brain or dashboard running?)"
 fi
 
-# The local stack only matters when Mosaico points at this laptop; at the event it is the organisers' server.
-if [ "${MOSAICO_HOST:-localhost}" = "localhost" ] || [ "${MOSAICO_HOST:-}" = "127.0.0.1" ]; then
+# The organisers' Mosaico is only reachable from the cloud box: with MOSAICO_TUNNEL=<ssh host> and
+# MOSAICO_TUNNEL_TARGET=<ip:port>, forward MOSAICO_PORT on this laptop to it.
+if [ -n "${MOSAICO_TUNNEL:-}" ]; then
+    if ! ss -ltn 2>/dev/null | grep -q ":${MOSAICO_PORT} "; then
+        echo "demo: opening the Mosaico tunnel through ${MOSAICO_TUNNEL}"
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ExitOnForwardFailure=yes -fN \
+            -L "${MOSAICO_PORT}:${MOSAICO_TUNNEL_TARGET:?set MOSAICO_TUNNEL_TARGET}" "$MOSAICO_TUNNEL" \
+            || die "Mosaico tunnel through ${MOSAICO_TUNNEL} failed"
+    fi
+# The local stack only matters when Mosaico points at this laptop.
+elif [ "${MOSAICO_HOST:-localhost}" = "localhost" ] || [ "${MOSAICO_HOST:-}" = "127.0.0.1" ]; then
     if ! ss -ltn 2>/dev/null | grep -q ":${MOSAICO_PORT:-6726} "; then
         echo "demo: starting the local Mosaico stack"
         (cd ~/mosaico && just mosaico-up) >/dev/null

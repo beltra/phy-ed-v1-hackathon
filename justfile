@@ -51,3 +51,10 @@ coverage skill="pick_place_reindeer":
 # THE DEMO: checks, Mosaico, GUI opened in the browser, voice session. mode = robot | mock
 demo mode="robot" *args:
     bash scripts/demo.sh {{mode}} {{args}}
+
+# check the organisers' Mosaico through the cloud-box tunnel (read-only): sequence count and ours
+mosaico-event:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ss -ltn | grep -q ":16726 " || ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -fN -L 16726:172.31.37.219:6726 hackathon
+    MOSAICO_HOST=localhost MOSAICO_PORT=16726 uv run python -c "from brain.mosaico_q import MosaicoQueries; r = MosaicoQueries().run('overview', None); print(r.get('summary') or r)"
