@@ -18,7 +18,7 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   -> `brain/app.py` `_ingest_outcomes`, `brain/mosaico_q.py` `ingest_rollout`
 - [ ] PoC run on the arm with the reindeer checkpoint (`just demo`). [HW]
   **Done when:** the full script runs end to end and `docs/robot_runs.md` records it.
-- [ ] GUI leftovers after the review rebuild: feasibility chip and summary can disagree (long demo); grey strips around the camera on the stage; voice pill states untested with a real mic.
+- [ ] GUI leftovers: right-hand stage sheets can hide a target ring at x > 0.7 (1440 px); voice pill states untested with a real mic.
   **Done when:** a real voice session shows listening / thinking / speaking correctly and the leftovers in `docs/gui/review_fixes.md` are closed.
   -> `brain/static/dashboard.js`, `brain/voice.py` `VoiceStateTracker`
 

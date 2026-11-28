@@ -36,3 +36,11 @@ State at stop. `uv run pytest -q`: 82 passed. Screenshots in this folder come fr
 ## Other
 - Servers killed; nothing committed. TODO.md item "GUI review fixes" not ticked: the main session decides after review.
 - Old screenshots (light-1707, dark-1707, light-1440, dark-1440-details) removed; new names describe the state.
+
+## Follow-up 2026-11-28
+- Camera frame anchored to the top of the stage: the letterbox band now sits only below the
+  image, where the voice pill is, so the pill no longer covers the picture.
+- `--demo-long` feasibility: verdict now matches the long "further right" summary.
+- Open: at 1440x900 the right-hand stage sheets (camera caption, check, feasibility note)
+  cover the right ~30% of the image, so a target ring at x > 0.7 can be hidden. Options: fold
+  the feasibility note into the chip tooltip, or move the sheets into the rail.

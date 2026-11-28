@@ -497,7 +497,8 @@ def _demo_feasibility(cycle: int, skill: str, long_text: bool = False) -> dict[s
     ]
     verdict, x, y, dist, inside, summary = verdicts[cycle % 3]
     if long_text:
-        summary = LONG_SUMMARY
+        # The long summary describes an unfamiliar spot; keep the verdict consistent with it.
+        verdict, x, y, dist, inside, summary = (*verdicts[2][:5], LONG_SUMMARY)
     return {
         "ok": True, "skill": skill, "target": skill.rsplit("_", 1)[-1], "verdict": verdict,
         "position": {"x": x, "y": y}, "nearest_demo_distance": dist, "inside_demo_area": inside,
