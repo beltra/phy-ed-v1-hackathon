@@ -1,7 +1,9 @@
 # Mosaico hackathon prep: `just` lists recipes. Values come from .env (see .env.example).
 set dotenv-load
 
-cam_args := ', width: ' + env('CAM_W', '640') + ', height: ' + env('CAM_H', '480') + ', fps: ' + env('CAM_FPS', '30') + '}'
+# MJPG: two uncompressed 640x480@30 streams on one USB 2.0 hub tear frames.
+# warmup_s doubles as the first-frame timeout; the Logi C270 can take over 1 s to deliver one.
+cam_args := ', warmup_s: ' + env('CAM_WARMUP_S', '3') + ', width: ' + env('CAM_W', '640') + ', height: ' + env('CAM_H', '480') + ', fps: ' + env('CAM_FPS', '30') + ', fourcc: ' + env('CAM_FOURCC', 'MJPG') + '}'
 cams := '{wrist: {type: opencv, index_or_path: ' + env('WRIST_CAM', '0') + cam_args + ', top: {type: opencv, index_or_path: ' + env('TOP_CAM', '2') + cam_args + '}'
 follower := '--robot.type=so101_follower --robot.port=' + env('FOLLOWER_PORT', 'UNSET') + ' --robot.id=' + env('FOLLOWER_ID', 'follower_cb')
 leader := '--teleop.type=so101_leader --teleop.port=' + env('LEADER_PORT', 'UNSET') + ' --teleop.id=' + env('LEADER_ID', 'leader_cb')
@@ -91,14 +93,16 @@ train dataset run steps="20000" batch="8" *extra:
       --policy.push_to_hub=false --batch_size={{batch}} --steps={{steps}} --save_freq=5000 \
       --output_dir=outputs/train/{{run}} --job_name={{run}} {{extra}}
 
-# run a trained policy for N recorded eval episodes (lerobot 0.7: lerobot-record no longer takes --policy)
-run-policy policy task sentence episodes="3" episode_s="30" reset_s="15":
+# run a trained policy for N recorded eval episodes (lerobot 0.7: lerobot-record no longer takes --policy;
+# lerobot-rollout requires dataset names starting with rollout_; LeRobotDataset.create refuses an
+# existing root, so every run writes to a new timestamped folder)
+run-policy policy task sentence episodes="3" episode_s="30" reset_s="15" *extra:
     uv run lerobot-rollout --strategy.type=episodic --policy.path={{policy}} \
       {{follower}} --robot.cameras="{{cams}}" {{leader}} --display_data=true --play_sounds=false \
-      --dataset.repo_id=local/eval_{{team}}_{{task}} --dataset.root=data/eval_{{team}}_{{task}} \
+      --dataset.repo_id=local/rollout_eval_{{team}}_{{task}} --dataset.root=data/rollout_eval_{{team}}_{{task}}_$(date +%Y%m%d_%H%M%S) \
       --dataset.single_task="{{sentence}}" --dataset.num_episodes={{episodes}} \
       --dataset.episode_time_s={{episode_s}} --dataset.reset_time_s={{reset_s}} \
-      --dataset.video=false --dataset.push_to_hub=false
+      --dataset.video=false --dataset.push_to_hub=false {{extra}}
 
 # policy idles until /start on stdin (/stop, /reset): the hook a voice brain can drive
 rollout-interactive policy sentence:
@@ -109,7 +113,7 @@ rollout-interactive policy sentence:
 dagger policy task sentence episodes="20":
     uv run lerobot-rollout --strategy.type=dagger --strategy.num_episodes={{episodes}} --policy.path={{policy}} \
       {{follower}} --robot.cameras="{{cams}}" {{leader}} \
-      --dataset.repo_id=local/{{team}}_{{task}}_dagger --dataset.root=data/{{team}}_{{task}}_dagger \
+      --dataset.repo_id=local/rollout_{{team}}_{{task}}_dagger --dataset.root=data/rollout_{{team}}_{{task}}_dagger_$(date +%Y%m%d_%H%M%S) \
       --dataset.single_task="{{sentence}}" --dataset.video=false --dataset.push_to_hub=false
 
 # --- cloud box ----------------------------------------------------------------

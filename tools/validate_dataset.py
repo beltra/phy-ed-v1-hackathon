@@ -42,8 +42,7 @@ def load(root: Path):
     files = sorted(glob.glob(str(root / "data/*/*.parquet")))
     if not files:
         raise SystemExit(f"no parquet files under {root}/data")
-    tables = [pq.read_table(f) for f in files]
-    return info, tables, files
+    return info, files
 
 
 def decode(cell) -> np.ndarray | None:
@@ -68,7 +67,7 @@ def main() -> int:
     ap.add_argument("--json", type=Path, help="write the report here")
     args = ap.parse_args()
 
-    info, tables, files = load(args.root)
+    info, files = load(args.root)
     feats = {k: v for k, v in info["features"].items() if k not in AUTO}
     img_keys = [k for k, v in feats.items() if v["dtype"] == "image"]
     vid_keys = [k for k, v in feats.items() if v["dtype"] == "video"]
@@ -86,18 +85,48 @@ def main() -> int:
             if not lo <= m <= hi:
                 global_issues.append(f"{f} modified {datetime.fromtimestamp(m)} outside the event window")
 
+    # Image columns hold the encoded frames (several GB per dataset), so only the light columns
+    # are read for every row; image cells are fetched per file for the three frames checked below.
     episodes: dict[int, dict] = {}
-    for t in tables:
-        cols = t.column_names
+    for f in files:
+        cols = pq.read_schema(f).names
         missing = [k for k in feats if k not in cols]
         if missing:
             global_issues.append(f"missing features {missing}")
+        t = pq.read_table(f, columns=[c for c in cols if c not in img_keys])
         ep_col = t.column("episode_index").to_numpy()
         for ep in np.unique(ep_col):
-            sel = t.filter(t.column("episode_index") == ep)
-            e = episodes.setdefault(int(ep), {"rows": [], "n": 0})
-            e["rows"].append(sel)
-            e["n"] += sel.num_rows
+            idx = np.flatnonzero(ep_col == ep)
+            e = episodes.setdefault(int(ep), {"rows": [], "n": 0, "segs": []})
+            e["rows"].append(t.take(idx))
+            e["segs"].append((f, idx))
+            e["n"] += len(idx)
+
+    picks: dict[tuple[int, str], list] = {}
+    nulls: dict[tuple[int, str], int] = {}
+    wanted: dict[str, list[tuple[int, int, int]]] = {}
+    for ep, e in episodes.items():
+        for slot, pos in enumerate((0, e["n"] // 2, e["n"] - 1)):
+            for f, idx in e["segs"]:
+                if pos < len(idx):
+                    wanted.setdefault(f, []).append((ep, slot, int(idx[pos])))
+                    break
+                pos -= len(idx)
+    for f in files:
+        present = [k for k in img_keys if k in pq.read_schema(f).names]
+        if not present:
+            continue
+        t = pq.read_table(f, columns=present + ["episode_index"])
+        ep_col = t.column("episode_index").to_numpy()
+        for k in present:
+            col = t.column(k)
+            if col.null_count:
+                for ep in np.unique(ep_col):
+                    n = col.filter(pa.array(ep_col == ep)).null_count
+                    nulls[(int(ep), k)] = nulls.get((int(ep), k), 0) + n
+            for ep, slot, row in wanted.get(f, []):
+                picks.setdefault((ep, k), [None, None, None])[slot] = col[row].as_py()
+        del t
 
     trajs: dict[int, np.ndarray] = {}
     for ep, e in sorted(episodes.items()):
@@ -112,6 +141,8 @@ def main() -> int:
         for k in feats:
             if k in t.column_names and t.column(k).null_count:
                 p.append(f"{k}: {t.column(k).null_count} null cells")
+            if nulls.get((ep, k)):
+                p.append(f"{k}: {nulls[(ep, k)]} null cells")
         for k in num_keys:
             if k not in t.column_names:
                 continue
@@ -123,11 +154,9 @@ def main() -> int:
                     p.append(f"action barely moves (max range {np.ptp(a, axis=0).max():.2f})")
                 trajs[ep] = resample(a)
         for k in img_keys:
-            if k not in t.column_names or t.num_rows == 0:
+            if (ep, k) not in picks or t.num_rows == 0:
                 continue
-            col = t.column(k)
-            picks = [col[i].as_py() for i in (0, t.num_rows // 2, t.num_rows - 1)]
-            imgs = [decode(c) for c in picks]
+            imgs = [decode(c) if c is not None else None for c in picks[(ep, k)]]
             if any(i is None for i in imgs):
                 p.append(f"{k}: undecodable image")
             elif max(np.abs(imgs[0] - imgs[2]).mean(), np.abs(imgs[0] - imgs[1]).mean()) < 1.0:
