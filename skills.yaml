@@ -31,7 +31,7 @@ skills:
     skill: pick_place
     target: santa
     task: "Pick up santa and put it in the box"
-    checkpoint: null
+    checkpoint: ~/mosaico/outputs/train/act_pick_santa_t2/checkpoints/last/pretrained_model
     dataset: claudeo_bisio_pick_santa_t2
     duration_s: 25
     aliases: [santa, santa claus, father christmas]
