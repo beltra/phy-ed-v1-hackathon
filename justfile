@@ -58,3 +58,23 @@ mosaico-event:
     set -euo pipefail
     ss -ltn | grep -q ":16726 " || ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -fN -L 16726:172.31.37.219:6726 hackathon
     MOSAICO_HOST=localhost MOSAICO_PORT=16726 uv run python -c "from brain.mosaico_q import MosaicoQueries; r = MosaicoQueries().run('overview', None); print(r.get('summary') or r)"
+
+# ingest the cube demos into the Mosaico in .env (`just ingest-cubes local` for the rehearsal stack):
+# claudeo_bisio_cube_tower as stack_tower demos; with push_dir, also a COMPLETE copy of
+# claudeo_bisio_cube_tower_push as push_tower demos (skills.yaml picks its odd episodes). The
+# laptop copy lacks its even episodes, so it is never used. Each dataset is validated first.
+ingest-cubes target="env" push_dir="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "{{target}}" = local ]; then host=localhost; port=6726; else host="${MOSAICO_HOST:-localhost}"; port="${MOSAICO_PORT:-6726}"; fi
+    if [ "$port" = 16726 ]; then
+        ss -ltn | grep -q ":16726 " || ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -fN -L "16726:${MOSAICO_TUNNEL_TARGET}" "${MOSAICO_TUNNEL}"
+    fi
+    export MOSAICO_DAEMON_URL="$host:$port" MOSAICO_HOST="$host" MOSAICO_PORT="$port"
+    cd ~/mosaico
+    echo "ingesting claudeo_bisio_cube_tower (stack_tower) into $host:$port"
+    just ingest data/claudeo_bisio_cube_tower claudeo_bisio_cube_tower '{"skill": "stack_tower", "task": "cube_tower"}'
+    if [ -n "{{push_dir}}" ]; then
+        echo "ingesting {{push_dir}} (push_tower) into $host:$port"
+        just ingest "{{push_dir}}" claudeo_bisio_cube_tower_push '{"skill": "push_tower", "task": "cube_tower"}'
+    fi

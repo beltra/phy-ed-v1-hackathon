@@ -180,11 +180,11 @@ class MosaicoQueries:
             self._records[name] = info
         return info
 
-    def _demos(self, dataset: str) -> list[SequenceInfo]:
+    def _demos(self, skill: Skill) -> list[SequenceInfo]:
         infos = []
         for name in self._all_names():
             m = EPISODE_RE.match(name)
-            if not m or m.group("base") != dataset:
+            if not m or m.group("base") != skill.dataset or not skill.uses_episode(int(m.group("idx"))):
                 continue
             info = self._record(name)
             if info is not None and not info.is_eval:
@@ -261,11 +261,11 @@ class MosaicoQueries:
         }
 
     def _demo_count(self, skill: Skill) -> dict[str, Any]:
-        demos = self._demos(skill.dataset)
+        demos = self._demos(skill)
         return {"dataset": skill.dataset, "demo_count": len(demos), "summary": f"{len(demos)} demos for {skill.id}"}
 
     def _typical_duration(self, skill: Skill) -> dict[str, Any]:
-        demos = self._demos(skill.dataset)
+        demos = self._demos(skill)
         if not demos:
             return {"dataset": skill.dataset, "demo_count": 0, "summary": f"no demos for {skill.id}"}
         spread = _spread([d.duration_s for d in demos])
@@ -318,7 +318,7 @@ class MosaicoQueries:
     def _difficulty(self, skill: Skill) -> dict[str, Any]:
         return difficulty_from_evidence(
             skill.id,
-            demo_durations=[d.duration_s for d in self._demos(skill.dataset)],
+            demo_durations=[d.duration_s for d in self._demos(skill)],
             eval_successes=[r.success for r in self._evals(skill.id) if r.success is not None],
             eval_attempts=[r.attempt for r in self._evals(skill.id) if r.attempt is not None],
         )

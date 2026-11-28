@@ -32,6 +32,7 @@ class PlanState:
     queue: list[str] = field(default_factory=list)
     done: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
 
 
 class PlanExecutor:
@@ -120,6 +121,7 @@ class PlanExecutor:
                 "queue": list(st.queue),
                 "done": list(st.done),
                 "failed": list(st.failed),
+                "skipped": list(st.skipped),
             }
             if cur is not None:
                 elapsed = time.monotonic() - cur.started
@@ -164,14 +166,40 @@ class PlanExecutor:
             step_id = self._next_step()
             if step_id is None:
                 break
-            if not self._run_step(self.skills[step_id]):
+            skill = self.skills[step_id]
+            with self._lock:
+                failed_needs = [r for r in skill.requires if r in self._state.failed or r in self._state.skipped]
+                if failed_needs:
+                    self._state.skipped.append(skill.id)
+            if failed_needs:
+                self.bus.publish("step_skipped", skill=skill.id, reason=f"{', '.join(failed_needs)} failed earlier in this plan")
+                continue
+            if not self._run_step(skill):
                 self.bus.publish("plan_stopped", remaining=list(self._state.queue))
                 return
-        self.bus.publish("plan_done", done=list(self._state.done), failed=list(self._state.failed))
+        self.bus.publish(
+            "plan_done", done=list(self._state.done), failed=list(self._state.failed), skipped=list(self._state.skipped)
+        )
+
+    def _start_frame(self, skill: Skill) -> bytes | None:
+        """Frame before the skill moves anything, for checks that compare before and after.
+
+        Taken before the runner starts, while the camera is still free."""
+        snapshot = getattr(self.perception, "snapshot", None)
+        if not skill.check_with_start or snapshot is None:
+            return None
+        try:
+            return snapshot()
+        except Exception as exc:  # a missing start frame degrades the check, it must not stop the plan
+            self.bus.publish("start_frame_failed", skill=skill.id, error=repr(exc))
+            return None
 
     def _run_step(self, skill: Skill) -> bool:
         """Run one skill with retries. Returns False only when the plan was cancelled."""
         for attempt in range(1, skill.retries + 2):
+            # Announced before the start frame is taken: a replayed scene shows this skill's own start.
+            self.bus.publish("step_starting", skill=skill.id, attempt=attempt)
+            start_frame = self._start_frame(skill)
             with self._lock:
                 self._current = _Current(skill=skill, attempt=attempt, started=time.monotonic())
             self.bus.publish("step_started", skill=skill.id, target=skill.target, attempt=attempt)
@@ -182,7 +210,7 @@ class PlanExecutor:
                 return False
             check: dict[str, Any] = {}
             if result.ok:
-                check = self.perception.check(skill.check)
+                check = self.perception.check(skill.check, start_frame) if start_frame else self.perception.check(skill.check)
                 success = bool(check.get("success"))
                 reason = check.get("reason", "")
             else:

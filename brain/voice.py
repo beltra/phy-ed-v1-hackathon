@@ -36,6 +36,7 @@ MIC_BLOCK_FRAMES = 1600  # 100 ms at 16 kHz; short blocks keep push-to-talk rele
 CONTEXT_MIN_INTERVAL_S = 2.0
 BRIDGE_IGNORED_KINDS = {
     "tool_call", "tool_result", "user_said", "agent_said", "voice_state", "mic_level", "voice_session",
+    "step_starting",
 }
 DRAIN_GAP_S = 0.4  # no output audio for this long after the last chunk: the agent has finished talking
 LEVEL_MIN_INTERVAL_S = 0.1  # mic_level is published at most 10 Hz

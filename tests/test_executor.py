@@ -16,7 +16,7 @@ def make(tmp_path, *, fail=(), checks=(), speed=100.0):
 
 
 def kinds(bus):
-    return [e.kind for e in bus.history]
+    return [e.kind for e in bus.history if e.kind != "step_starting"]
 
 
 def wait_idle(ex, timeout=10):

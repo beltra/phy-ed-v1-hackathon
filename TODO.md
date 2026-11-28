@@ -28,6 +28,19 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   **Done when:** reindeer demos on the new table exist, all `_t2` data is ingested, and `just coverage <skill>` rebuilds each map from Mosaico.
   -> `brain/detector.py`, `scripts/build_coverage.py`
 
+## 1b. Cube task (tower + push 1 cm)
+
+- [ ] Cube task on the arm. `stack_tower` uses `act_cube_tower_lr` (20k steps, not arm-tested; a 93-episode retrain is running);
+  `push_tower` is unreliable on the arm (off-centre contact, pushes sideways). [HW]
+  "Do the task" -> look -> stack -> push runs by voice on the mock cube table (`just demo mock --table cubes`).
+  **Done when:** the cube task runs on the arm by voice and `docs/robot_runs.md` records it.
+  -> `skills.yaml`, `brain/agent_prompt.md`
+- [ ] Cube demos into Mosaico: `just ingest-cubes env <complete _tower_push copy>` (the full copy is on the T7 SSD and the cloud box;
+  the laptop copy was removed). Until a push episode is back on the laptop, the mock cube table cannot replay a push and its push check fails.
+  **Done when:** both are in the event Mosaico and the brain prints durations "from mosaico" for both skills.
+- [ ] Cube coverage is from the local `claudeo_bisio_cube_tower` while it is still being recorded; rebuild when recording ends.
+  **Done when:** `just coverage stack_tower` rebuilds it from Mosaico.
+
 ## 2. Next (Sunday)
 
 - [ ] Runner B: warm `lerobot-rollout --interactive`, look() through `/vqa` with `--planner`. [HW]

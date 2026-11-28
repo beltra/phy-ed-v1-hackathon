@@ -45,9 +45,9 @@ def _make_dataset(root, base: int, lengths=(6, 6)):
     )
 
 
-def _skill(name: str, dataset: str) -> Skill:
+def _skill(name: str, dataset: str, mock_episode: int | None = None) -> Skill:
     return Skill(id=name, skill="pick_place", target=name, task="t", checkpoint=None, dataset=dataset, duration_s=1.0,
-                 check="c", retries=0)
+                 check="c", retries=0, mock_episode=mock_episode)
 
 
 def _mean(jpeg: bytes) -> float:
@@ -104,7 +104,7 @@ def test_missing_dataset_falls_back_to_default(hub_parts):
 
 def test_step_started_does_not_block_on_loading(hub_parts, monkeypatch):
     hub, bus = hub_parts
-    monkeypatch.setattr(hub, "_load_frames", lambda root: time.sleep(1.0))
+    monkeypatch.setattr(hub, "_load_frames", lambda root, episode=None: time.sleep(1.0))
     hub._cache.clear()
     hub._loading.clear()
     t0 = time.monotonic()
@@ -117,5 +117,17 @@ def test_episode_falls_back_to_first_when_absent(tmp_path):
     _make_dataset(data / "default", base=10)
     _make_dataset(data / "short", base=100, lengths=(4,))
     hub = MockSceneHub(data / "default", EventBus(), {"a": _skill("a", "short")}, 10.0, episode=1, frames_dir=tmp_path / "f")
-    assert _wait(lambda: data / "short" in hub._cache)
-    assert abs(_mean(hub._cache[data / "short"][-1]) - 115) < 4  # episode 0, last frame
+    key = (data / "short", None)
+    assert _wait(lambda: hub._cache.get(key) is not None)
+    assert abs(_mean(hub._cache[key][-1]) - 115) < 4  # episode 0, last frame
+
+
+def test_skill_mock_episode_selects_its_episode(tmp_path):
+    data = tmp_path / "data"
+    _make_dataset(data / "default", base=10)
+    _make_dataset(data / "paired", base=100)
+    hub = MockSceneHub(data / "default", EventBus(), {"a": _skill("a", "paired", mock_episode=1)}, 10.0,
+                       episode=0, frames_dir=tmp_path / "f")
+    key = (data / "paired", 1)
+    assert _wait(lambda: hub._cache.get(key) is not None)
+    assert abs(_mean(hub._cache[key][0]) - 120) < 4  # episode 1, first frame

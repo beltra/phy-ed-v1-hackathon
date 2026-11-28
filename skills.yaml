@@ -7,6 +7,11 @@
 #   Mosaico connected it is replaced at startup by the slowest demo + 10%; this value is the fallback.
 # check: yes means success. The top camera sees only the edge of the box, so checks ask
 #   whether the target left the table until the box is moved into view.
+# check_with_start: the check also sees the frame taken just before the skill started
+#   (for changes a single frame cannot show, like a tower moved 1 cm).
+# requires: skills that must not have failed earlier in the same plan; otherwise this one is skipped.
+# episodes: {first, last, step} of the dataset episodes that are this skill's demos (default: all).
+# mock_episode: episode the mock scene replays for this skill.
 defaults:
   retries: 1
 skills:
@@ -14,26 +19,69 @@ skills:
     skill: pick_place
     target: reindeer
     task: "Pick up the reindeer and put it in the box"
-    checkpoint: ~/mosaico/outputs/train/act_reindeer_pipetest/checkpoints/last/pretrained_model
+    checkpoint: ~/mosaico/outputs/train/act_pick_reindeer_t2/checkpoints/last/pretrained_model
     dataset: claudeo_bisio_pick_reindeer_t2
     duration_s: 25
+    description: moves the reindeer into the box
     aliases: [reindeer, deer, rudolph]
     check: "Is the reindeer gone from the table?"
   pick_place_snowman:
     skill: pick_place
     target: snowman
     task: "Pick up the snowman and put it in the box"
-    checkpoint: null
-    dataset: claudeo_bisio_pick_snowman_t2
+    # trained with foam pads on the gripper fingers: keep them on
+    checkpoint: ~/mosaico/outputs/train/act_pick_snowman_t3_aug/checkpoints/last/pretrained_model
+    dataset: claudeo_bisio_pick_snowman_t3
     duration_s: 25
+    description: moves the snowman into the box
     aliases: [snowman]
     check: "Is the snowman gone from the table?"
   pick_place_santa:
     skill: pick_place
     target: santa
     task: "Pick up santa and put it in the box"
-    checkpoint: ~/mosaico/outputs/train/act_pick_santa_t2/checkpoints/last/pretrained_model
+    checkpoint: ~/mosaico/outputs/train/act_pick_santa_t2_dagger1/checkpoints/last/pretrained_model
     dataset: claudeo_bisio_pick_santa_t2
     duration_s: 25
+    description: moves Santa into the box
     aliases: [santa, santa claus, father christmas]
     check: "Is Santa gone from the table?"
+  # Cube task: stacking demos are claudeo_bisio_cube_tower (three loose cubes, stacked in place);
+  # push demos are the odd episodes of claudeo_bisio_cube_tower_push (each pushes a built tower).
+  stack_tower:
+    skill: stack
+    target: cubes
+    task: "Stack the right cube then the left cube on the centre cube"
+    checkpoint: ~/mosaico/outputs/train/act_cube_tower_lr/checkpoints/last/pretrained_model
+    dataset: claudeo_bisio_cube_tower
+    duration_s: 39
+    description: stacks three loose cubes into a tower
+    aliases: [stack, build the tower, tower]
+    check: "Is there a standing tower of three cubes?"
+    mock_episode: 52
+  push_tower:
+    skill: push
+    target: null
+    task: "Stack the cubes into a tower and push it forward 1 cm"
+    checkpoint: ~/mosaico/outputs/train/act_cube_push/checkpoints/last/pretrained_model
+    dataset: claudeo_bisio_cube_tower_push
+    episodes: {first: 9, last: 99, step: 2}
+    duration_s: 24
+    description: pushes the cube tower forward 1 cm
+    aliases: [push, push the tower]
+    check: "Compared with the first image (before the push), is the tower still standing and further forward, away from the robot arm?"
+    check_with_start: true
+    requires: [stack_tower]
+    mock_episode: 71
+
+# A task is what the operator means by "do the task": an ordered plan of skills. look() reports
+# which task the table shows and what is already done, and the agent runs only the steps left.
+tasks:
+  cube_tower:
+    description: three cubes on the table to stack into one tower, then push the tower forward 1 cm
+    steps: [stack_tower, push_tower]
+    aliases: [cube task, cubes, tower task]
+  toy_packing:
+    description: Christmas figurines (reindeer, snowman, Santa) to put in the box
+    steps: [pick_place_reindeer, pick_place_snowman, pick_place_santa]
+    aliases: [toy task, figurines, packing]

@@ -3,7 +3,7 @@
 Everything except the arm is real: the ElevenLabs agent and its LLM, Claude perception, the
 local Mosaico stack, feasibility and the GUI. The arm is replaced by the mock runner, and the
 camera by recorded demos (`--frames scene`): the first frame of the default dataset
-(`claudeo_bisio_pick_santa_t2`, episode 10, all three figurines visible) before a skill, the
+(`claudeo_bisio_pick_snowman_t3`, episode 10, all three figurines visible; `--table cubes` starts from three loose cubes instead) before a skill, the
 skill's own recording (its `dataset` in `skills.yaml`, when present under `~/mosaico/data`)
 replayed during it, that episode's last frame after it. The scene resets 20 s after a plan ends.
 Mock skills run 5x faster than real ones (`--mock-speed`).

@@ -47,6 +47,8 @@ def tool_specs(skills: dict[str, Skill]) -> list[dict[str, Any]]:
             "description": (
                 "Look at the table through the static camera and answer a question "
                 "(which objects are present, where they are, whether a step succeeded). "
+                "Also returns task_on_table (which task the table is set up for, mixed or none) "
+                "and tower_built (a standing cube tower is there). "
                 "Unavailable while a skill is moving the arm."
             ),
             "parameters": {

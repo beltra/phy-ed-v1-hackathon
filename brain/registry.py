@@ -29,6 +29,20 @@ class Skill:
     aliases: tuple[str, ...] = field(default_factory=tuple)
     # Where duration_s came from: "skills.yaml", or "mosaico" when derived from the demos.
     duration_source: str = "skills.yaml"
+    description: str = ""
+    # The success check also gets the frame from just before the skill started.
+    check_with_start: bool = False
+    # Skill ids that must not have failed earlier in the same plan.
+    requires: tuple[str, ...] = field(default_factory=tuple)
+    mock_episode: int | None = None
+    # (first, last, step) of the dataset episodes that are demos of this skill; None means all.
+    episodes: tuple[int, int, int] | None = None
+
+    def uses_episode(self, index: int) -> bool:
+        if self.episodes is None:
+            return True
+        first, last, step = self.episodes
+        return first <= index <= last and (index - first) % step == 0
 
     @property
     def trained(self) -> bool:
@@ -52,8 +66,46 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> dict[str, Skill]:
             check=entry["check"],
             retries=int(entry.get("retries", defaults.get("retries", 1))),
             aliases=tuple(entry.get("aliases", [])),
+            description=entry.get("description") or f"runs {skill_id}",
+            check_with_start=bool(entry.get("check_with_start", False)),
+            requires=tuple(entry.get("requires", [])),
+            mock_episode=entry.get("mock_episode"),
+            episodes=_episode_range(entry.get("episodes")),
         )
+    for s in skills.values():
+        missing = [r for r in s.requires if r not in skills]
+        if missing:
+            raise ValueError(f"{s.id} requires unknown skills {missing}")
     return skills
+
+
+def _episode_range(value: Any) -> tuple[int, int, int] | None:
+    if value is None:
+        return None
+    return int(value["first"]), int(value["last"]), int(value.get("step", 1))
+
+
+@dataclass(frozen=True)
+class Task:
+    """What the operator means by "do the task": an ordered plan of skills."""
+
+    id: str
+    description: str
+    steps: tuple[str, ...]
+    aliases: tuple[str, ...] = field(default_factory=tuple)
+
+
+def load_tasks(path: Path = DEFAULT_REGISTRY, skills: dict[str, Skill] | None = None) -> dict[str, Task]:
+    raw = yaml.safe_load(path.read_text())
+    skills = skills if skills is not None else load_registry(path)
+    tasks: dict[str, Task] = {}
+    for task_id, entry in (raw.get("tasks") or {}).items():
+        steps = tuple(entry["steps"])
+        unknown = [s for s in steps if s not in skills]
+        if unknown:
+            raise ValueError(f"task {task_id} has unknown steps {unknown}")
+        tasks[task_id] = Task(task_id, entry.get("description", ""), steps, tuple(entry.get("aliases", [])))
+    return tasks
 
 
 # A policy rollout gets the slowest demonstration's length plus this margin: ACT has no done

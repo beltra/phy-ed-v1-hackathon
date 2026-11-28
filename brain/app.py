@@ -11,11 +11,16 @@ from dotenv import load_dotenv
 from brain.events import Event, EventBus
 from brain.executor import PlanExecutor
 from brain.perception import MockPerception
-from brain.registry import REPO_ROOT, load_registry, with_demo_durations
+from brain.registry import REPO_ROOT, load_registry, load_tasks, with_demo_durations
 from brain.runner import MockRunner
 from brain.tools import Brain, NoMosaico
 
-DEMO_DATASET = os.path.expanduser("~/mosaico/data/claudeo_bisio_pick_santa_t2")
+DEMO_DATASET = os.path.expanduser("~/mosaico/data/claudeo_bisio_pick_snowman_t3")
+# The table the mock scene starts from: dataset and episode whose first frame is shown before a plan.
+MOCK_TABLES = {
+    "toys": (DEMO_DATASET, 10),  # all three figurines and the box visible
+    "cubes": (os.path.expanduser("~/mosaico/data/claudeo_bisio_cube_tower"), 52),  # three loose cubes; push demo 71 pushes the same colours
+}
 
 
 def add_backend_args(ap: argparse.ArgumentParser) -> None:
@@ -25,13 +30,16 @@ def add_backend_args(ap: argparse.ArgumentParser) -> None:
     g.add_argument("--frames", choices=["camera", "dataset", "scene"], default="camera",
                    help="camera: live top camera; dataset: one stored frame; scene: a demo episode "
                         "replayed around each mock skill (before / during / after)")
+    g.add_argument("--table", choices=sorted(MOCK_TABLES), default=None,
+                   help="mock scene start table; sets --frames-dataset and --frames-episode")
     g.add_argument("--frames-dataset", default=DEMO_DATASET)
     g.add_argument("--frames-episode", type=int, default=10,
-                   help="episode of every dataset the scene replays (10 shows all three figurines in santa_t2)")
+                   help="episode the scene starts from (10 of snowman_t3 shows all three figurines) and replays "
+                        "when a skill has no mock_episode")
     g.add_argument("--frames-which", default="last", help="first | last | frame index")
     g.add_argument("--vlm-model", default="claude-opus-5-5", help="model for the post-skill success check")
-    g.add_argument("--look-model", default="claude-haiku-5-5",
-                   help="model for look(): describing the table is on the voice reply path, so it uses the faster model")
+    g.add_argument("--look-model", default="claude-opus-5-5",
+                   help="model for look(); haiku is about 1 s faster but missed 3 of 6 built cube towers")
     g.add_argument("--mosaico", choices=["none", "local"], default="none",
                    help="local = MOSAICO_HOST/MOSAICO_PORT from .env")
     g.add_argument("--durations-from-mosaico", action=argparse.BooleanOptionalAction, default=True,
@@ -92,7 +100,10 @@ def _ingest_outcomes(bus: EventBus, mosaico) -> None:
 
 def build_brain(args: argparse.Namespace) -> Brain:
     load_dotenv(REPO_ROOT / ".env")
+    if getattr(args, "table", None):
+        args.frames_dataset, args.frames_episode = MOCK_TABLES[args.table]
     skills = load_registry()
+    tasks = load_tasks(skills=skills)
     bus = EventBus()
 
     uses_camera = args.perception != "mock" or args.feasibility
@@ -120,8 +131,9 @@ def build_brain(args: argparse.Namespace) -> Brain:
         from brain.perception_claude import ClaudePerception
 
         backend = "api" if args.perception == "claude-api" else "cli"
-        perception = ClaudePerception(frames, model=args.vlm_model, backend=backend)
-        look_perception = ClaudePerception(frames, model=args.look_model, backend=backend)
+        task_text = {t.id: t.description for t in tasks.values()}
+        perception = ClaudePerception(frames, model=args.vlm_model, backend=backend, tasks=task_text)
+        look_perception = ClaudePerception(frames, model=args.look_model, backend=backend, tasks=task_text)
 
     if args.mosaico == "local":
         from brain.mosaico_q import MosaicoQueries
@@ -142,10 +154,11 @@ def build_brain(args: argparse.Namespace) -> Brain:
 
     feasibility = None
     if (args.feasibility if args.feasibility is not None else args.perception != "mock") and frames is not None:
+        from brain.cube_detector import CubeDetector
         from brain.detector import DefaultDetector
         from brain.feasibility import FeasibilityChecker
 
-        feasibility = FeasibilityChecker(frames, DefaultDetector())
+        feasibility = FeasibilityChecker(frames, DefaultDetector(), cube_detector=CubeDetector())
 
     executor = PlanExecutor(skills, runner, perception, bus)
     # Brain.look uses look_perception; the executor's success checks keep the more accurate model.

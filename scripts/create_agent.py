@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from dotenv import load_dotenv  # noqa: E402
 
-from brain.registry import load_registry  # noqa: E402
+from brain.registry import load_registry, load_tasks  # noqa: E402
 from brain.tools import tool_specs  # noqa: E402
 
 AGENT_NAME = "claudeo_bisio robot"
@@ -77,11 +77,17 @@ MAX_SESSION_S = 3600
 def skills_section() -> str:
     """Skill ids with what they move and their aliases, so the agent maps speech to ids without
     a list_skills round trip."""
+    skills = load_registry()
     lines = ["# Skills", "", "Skill ids for run_plan, replace_next and query_mosaico:"]
-    for s in load_registry().values():
+    for s in skills.values():
         aliases = ", ".join(s.aliases) if s.aliases else "none"
         state = "trained" if s.trained else "not trained yet (it will fail)"
-        lines.append(f"- {s.id}: moves the {s.target or s.skill} into the box; aliases: {aliases}; {state}")
+        feas = "" if s.target else "; no feasibility check (no target)"
+        lines.append(f"- {s.id}: {s.description}; aliases: {aliases}; {state}{feas}")
+    lines += ["", "# Tasks", "", "What \"do the task\" means, by what is on the table (task_on_table from look):"]
+    for t in load_tasks(skills=skills).values():
+        aliases = ", ".join(t.aliases) if t.aliases else "none"
+        lines.append(f"- {t.id}: {t.description}; steps in order: {', '.join(t.steps)}; aliases: {aliases}")
     return "\n".join(lines) + "\n"
 
 

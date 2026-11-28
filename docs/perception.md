@@ -105,3 +105,9 @@ Recommendation: keep claude-opus-5-5 as the default. It was 32/32 on check and 1
 by mistaking the snowman for Santa. Haiku is acceptable only where a false "not gone" (a wasted retry) is cheap.
 Caveats: 16 frames per dataset from one session, no statistical weight; venue lighting and the red box
 position are untested; "gone from the table" also passes if the figurine fell off the table or is under the arm.
+
+## look on the cube table (2026-11-28)
+
+`tower_built` on the first frames of 6 push demos (each shows a built tower), API backend:
+claude-haiku-5-5 got 3/6 (it miscounts stacked cubes seen from above), claude-opus-5-5 got 6/6,
+about 1 s slower. `--look-model` now defaults to claude-opus-5-5.

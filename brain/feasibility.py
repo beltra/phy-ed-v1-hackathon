@@ -14,6 +14,11 @@ Verdict rule (distances to the nearest demo start, hull = convex hull of demo st
   unfamiliar  outside the hull and nearest > EDGE_DISTANCE
   edge        everything else (inside the hull but in a gap, or just outside the hull)
   unknown     no coverage, no frame, or the target was not found
+
+Cube skills (target "cubes"): every cube the detector finds is assessed against the pooled start
+positions of all cubes in all demos, and the worst verdict is reported with one sentence plus
+per-cube results under "cubes".
+
 The thresholds are judgement calls from the spread of the 10 reindeer demos, not
 calibrated against policy success.
 """
@@ -168,6 +173,31 @@ def summary_sentence(target: str, verdict: str, direction: str, nearest: float, 
     return f"The {target} is {where}. I may not manage, but I can try."
 
 
+CUBE_TARGETS = ("cubes", "cube")
+_VERDICT_RANK = {"familiar": 0, "edge": 1, "unfamiliar": 2}
+_NUMBER_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight"}
+
+
+def cubes_summary(cubes: list[dict[str, Any]], verdict: str, demo_count: int) -> str:
+    total = len(cubes)
+    if verdict == "familiar":
+        which = "The cube is" if total == 1 else f"All {total} cubes are"
+        return f"{which} close to where I practised: {demo_count} demos, the nearest ones very near."
+    worst = [c for c in cubes if c["verdict"] == verdict]
+    n = len(worst)
+    subject = "One cube is" if n == 1 else f"{_NUMBER_WORDS.get(n, str(n))} of the {total} cubes are"
+    if n == 1:
+        direction = worst[0]["direction"]
+        where = (direction.replace("than any demo", f"than any of my {demo_count} demos")
+                 if direction.startswith("further")
+                 else "in a gap between my demos" if verdict == "edge" else "away from where my demos started")
+    else:
+        where = f"away from where my {demo_count} demos started"
+    if verdict == "edge":
+        return f"{subject} {where}, at the edge of what I have seen. I can try, but it may be harder."
+    return f"{subject} {where}. I may not manage, but I can try."
+
+
 # -- checker ----------------------------------------------------------------
 
 
@@ -176,11 +206,17 @@ class _Locator(Protocol):
 
 
 class FeasibilityChecker:
-    """frames: any object with grab() -> bytes and last_path. detector: brain.detector.Detector."""
+    """frames: any object with grab() -> bytes and last_path. detector: brain.detector.Detector.
 
-    def __init__(self, frames: Any, detector: _Locator, coverage_dir: Path | str = DEFAULT_COVERAGE_DIR) -> None:
+    cube_detector: object with locate_all(jpeg) -> list of points, used for skills whose target is
+    "cubes". Without it, `detector` is used if it has locate_all, otherwise the single-point path.
+    """
+
+    def __init__(self, frames: Any, detector: _Locator, coverage_dir: Path | str = DEFAULT_COVERAGE_DIR,
+                 cube_detector: Any = None) -> None:
         self.frames = frames
         self.detector = detector
+        self.cube_detector = cube_detector
         self.coverage_dir = Path(coverage_dir)
 
     def coverage(self, skill: Any) -> dict[str, Any]:
@@ -214,6 +250,10 @@ class FeasibilityChecker:
             return out
         last = getattr(self.frames, "last_path", None)
         out["frame_path"] = str(last) if last else None
+        if str(target).lower() in CUBE_TARGETS:
+            multi = self.cube_detector or (self.detector if hasattr(self.detector, "locate_all") else None)
+            if multi is not None:
+                return self._check_cubes(out, cov, jpeg, multi)
         try:
             found = self.detector.locate(jpeg, target)
         except Exception as exc:
@@ -231,5 +271,36 @@ class FeasibilityChecker:
             summary=summary_sentence(target, result["verdict"], result["direction"],
                                      result["nearest_demo_distance"], len(demos)),
             **result,
+        )
+        return out
+
+    def _check_cubes(self, out: dict[str, Any], cov: dict[str, Any], jpeg: bytes, detector: Any) -> dict[str, Any]:
+        try:
+            points = detector.locate_all(jpeg)
+        except Exception as exc:
+            out.update(ok=False, error=f"detector: {type(exc).__name__}: {exc}",
+                       summary="I could not look for the cubes in the camera image.")
+            return out
+        demos = [(p["x"], p["y"]) for p in cov["demo_positions"]]
+        demo_count = len({p["sequence"] for p in cov["demo_positions"]})
+        out["demo_count"] = demo_count
+        out["cubes"] = []
+        if not points:
+            out["summary"] = "I cannot see any cube in the camera image, so I cannot judge where they are."
+            return out
+        cubes = []
+        for found in points:
+            point = (float(found["x"]), float(found["y"]))
+            cubes.append({"position": {"x": round(point[0], 4), "y": round(point[1], 4)}, **assess(point, demos)})
+        worst = max(cubes, key=lambda c: (_VERDICT_RANK[c["verdict"]], c["nearest_demo_distance"]))
+        out.update(
+            cubes=cubes,
+            cube_count=len(cubes),
+            position=worst["position"],
+            verdict=worst["verdict"],
+            nearest_demo_distance=worst["nearest_demo_distance"],
+            inside_demo_area=worst["inside_demo_area"],
+            direction=worst["direction"],
+            summary=cubes_summary(cubes, worst["verdict"], demo_count),
         )
         return out

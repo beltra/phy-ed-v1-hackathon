@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const SPOKEN = new Set(["plan_started", "step_started", "check_passed", "check_failed", "step_failed", "plan_done", "plan_stopped", "paused", "resumed", "step_replaced"]);
+const SPOKEN = new Set(["plan_started", "step_started", "check_passed", "check_failed", "step_failed", "plan_done", "plan_stopped", "paused", "resumed", "step_replaced", "step_skipped"]);
 const LOG_CAP = 200, REPLAY_FALLBACK = 60, STICK_PX = 60;
 
 const targetName = id => String(id || "").split("_").pop();
@@ -184,6 +184,7 @@ function robotLine(e) {
     case "check_passed": return `${s} passed. ${d.reason || ""}`;
     case "check_failed": return `${s} did not pass. ${d.reason || ""}`;
     case "step_failed": return `Gave up on ${s} after ${d.attempts} tries`;
+    case "step_skipped": return `Skipped ${s}: ${d.reason || ""}`;
     case "plan_done": return (d.failed || []).length ? "Plan finished with a failed step" : "Plan finished";
     case "plan_stopped": return "Stopped";
     case "paused": return "Holding after this step";

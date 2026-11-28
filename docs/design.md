@@ -35,6 +35,12 @@ operator --speech--> ElevenLabs agent (STT -> LLM -> TTS)
 - The agent hands over a whole plan once (`run_plan`). The executor runs it without a
   human: run the skill, check it with the camera, retry once, move on. During a judged
   trial nobody may answer "shall I continue?", so the loop lives in code, not in the LLM.
+- **Tasks** (`tasks:` in `skills.yaml`) name a plan, e.g. `cube_tower: [stack_tower, push_tower]`.
+  On "do the task", `look` reports which task the table shows (`task_on_table`) and what is
+  already done (`tower_built`, figurines still visible); the agent runs only the steps left, and
+  names what it sees instead of guessing when the table is mixed or empty. A skill can `require`
+  an earlier one: the push is skipped when stacking failed. The push check compares the frame
+  from before the skill with the one after (a 1 cm move is invisible in a single frame).
 - "wait" / "no, the other one" / "stop" map to `pause`, `replace_next`, `stop`. Pause and
   redirect act at skill boundaries (cutting a policy mid-grasp is unsafe and untested);
   stop acts at once. Stop is also a local key and a GUI button, not only a voice command.
