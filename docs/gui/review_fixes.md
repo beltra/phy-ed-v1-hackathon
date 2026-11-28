@@ -41,6 +41,13 @@ State at stop. `uv run pytest -q`: 82 passed. Screenshots in this folder come fr
 - Camera frame anchored to the top of the stage: the letterbox band now sits only below the
   image, where the voice pill is, so the pill no longer covers the picture.
 - `--demo-long` feasibility: verdict now matches the long "further right" summary.
-- Open: at 1440x900 the right-hand stage sheets (camera caption, check, feasibility note)
-  cover the right ~30% of the image, so a target ring at x > 0.7 can be hidden. Options: fold
-  the feasibility note into the chip tooltip, or move the sheets into the rail.
+- Fixed: the last-check sheet (thumbnail, answer) and the feasibility note (summary, legend) moved
+  off the image into a "context" block at the top of the Conversation tab (hidden when empty).
+  The stage keeps only a small caption chip (camera source and age), bottom right; it moves to
+  the top right when the target is in the lower right (x > 0.6, y > 0.7). The only other stage
+  sheet is the activity card (top left). The feasibility chip flips left of the ring at x > 0.6,
+  and goes under or over the ring within 12% of the top or bottom edge, so it stays inside the image.
+- Screenshots (target at x 0.86, --demo-long): long-light/dark-1707, long-light/dark-1440,
+  light-1440-running-demo. Older screenshots in this folder still show the previous stage sheets.
+- Not checked: a target at the extreme top or bottom edge (the below/above chip placement was
+  reasoned from CSS, not seen); the caption chip can still cover the image bottom-right at 1440.

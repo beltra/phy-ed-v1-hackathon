@@ -311,20 +311,24 @@ function drawOverlay() {
   }
   svg.innerHTML = out;
 }
+function syncContext() { $("context").hidden = $("answer").hidden && $("feasNote").hidden; }
 const VERDICT = {familiar: "Familiar spot", edge: "Edge of its range", unfamiliar: "Unfamiliar spot", unknown: "Not sure"};
 function renderFeas() {
   const chip = $("feasChip"), note = $("feasNote");
-  if (!feas || !feas.ok || !feas.position) { chip.hidden = true; note.hidden = true; return; }
+  if (!feas || !feas.ok || !feas.position) { chip.hidden = true; note.hidden = true; $("camCap").classList.remove("top"); syncContext(); return; }
   const word = VERDICT[feas.verdict] || VERDICT.unknown;
   const warn = feas.verdict === "edge" || feas.verdict === "unfamiliar";
   chip.hidden = false;
-  chip.className = "feas-chip" + (warn ? " warn" : "") + (feas.position.x > 0.6 ? " left" : "");
+  const fx = feas.position.x, fy = feas.position.y;
+  chip.className = "feas-chip" + (warn ? " warn" : "") + (fx > 0.6 ? " left" : "") + (fy < 0.12 ? " below" : fy > 0.9 ? " above" : "");
   chip.style.left = (feas.position.x * 100) + "%";
   chip.style.top = (feas.position.y * 100) + "%";
   chip.innerHTML = `<i></i>${esc(word)}`;
   chip.title = feas.summary || word;
+  $("camCap").classList.toggle("top", fx > 0.6 && fy > 0.7);
   const dots = coverage && coverage.ok && (coverage.demo_positions || []).length;
   note.hidden = !feas.summary && !dots;
+  syncContext();
   note.innerHTML = (feas.summary ? `<p title="${esc(feas.summary)}">${esc(feas.summary)}</p>` : "") +
     (dots ? `<div class="legend"><span class="d"><i></i>Demo start</span><span class="t"><i></i>Target: ${esc(feas.target || "")}</span></div>` : "");
 }
@@ -332,7 +336,7 @@ function renderFeas() {
 /* ---------- perception ---------- */
 function renderAnswer(o) {
   const box = $("answer");
-  box.hidden = false;
+  box.hidden = false; syncContext();
   box.innerHTML =
     (o.frame_path ? `<img class="thumb" src="${frameUrl(o.frame_path)}" alt="Picture it looked at">` : '<div class="thumb"></div>') +
     `<div><div class="q">${esc(o.title)}</div><div class="a" title="${esc(o.text)}">${esc(o.text)}</div>` +

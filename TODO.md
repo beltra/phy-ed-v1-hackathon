@@ -19,7 +19,7 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   -> `brain/app.py` `_ingest_outcomes`, `brain/mosaico_q.py` `ingest_rollout`
 - [ ] PoC run on the arm with the reindeer checkpoint (`just demo`). [HW]
   **Done when:** the full script runs end to end and `docs/robot_runs.md` records it.
-- [ ] GUI leftovers: right-hand stage sheets can hide a target ring at x > 0.7 (1440 px); voice pill states untested with a real mic.
+- [ ] GUI: voice pill states (listening / thinking / speaking) untested with a real mic; chip placement at the extreme top/bottom edge not seen.
   **Done when:** a real voice session shows listening / thinking / speaking correctly and the leftovers in `docs/gui/review_fixes.md` are closed.
   -> `brain/static/dashboard.js`, `brain/voice.py` `VoiceStateTracker`
 

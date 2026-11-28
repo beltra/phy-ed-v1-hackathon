@@ -47,11 +47,7 @@
         <ol class="plan" id="plan"></ol>
       </div>
 
-      <div class="stage-right">
-        <div class="sheet cam-cap"><b>What the camera sees</b><span id="srcChip">No camera</span><span class="age" id="ageText"></span></div>
-        <div class="sheet answer" id="answer" hidden></div>
-        <div class="sheet feas-note" id="feasNote" hidden></div>
-      </div>
+      <div class="sheet cam-cap" id="camCap"><span id="srcChip">No camera</span><span class="age" id="ageText"></span></div>
 
       <div class="pill" id="pill" data-state="idle">
         <span class="disc" id="pillDisc"></span>
@@ -68,6 +64,10 @@
       </div>
 
       <section class="panel conv" id="panConv" role="tabpanel" aria-labelledby="tabConv">
+        <div class="context" id="context" hidden>
+          <div class="ctx answer" id="answer" hidden></div>
+          <div class="ctx feas-note" id="feasNote" hidden></div>
+        </div>
         <div class="feed" id="feed" role="log" aria-label="Conversation" tabindex="0"><p class="empty">Press Talk and say what to move.</p></div>
         <form class="composer" id="composer" autocomplete="off">
           <div class="composer-row">

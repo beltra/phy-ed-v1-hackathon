@@ -135,11 +135,13 @@ kbd {
 .plan li.failed .tail { color: var(--stop-ink); }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
 
-.stage-right { position: absolute; right: var(--s4); top: var(--s4); width: min(340px, 30%); display: grid; gap: var(--s2); z-index: 2; max-height: calc(100% - 120px); overflow: hidden; align-content: start; }
-.cam-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); font-size: var(--fs-cap); color: var(--muted); padding: var(--s2) var(--s4); }
-.cam-cap b { color: var(--text); font-weight: 700; margin-right: auto; font-size: var(--fs-body); white-space: nowrap; }
+.cam-cap { position: absolute; right: var(--s4); bottom: var(--s4); z-index: 2; display: flex; align-items: baseline; gap: 0 var(--s2); font-size: var(--fs-cap); color: var(--muted); padding: var(--s2) var(--s4); }
+/* Bottom right by default; the script adds .top when a target sits in that corner. */
+.cam-cap.top { bottom: auto; top: var(--s4); }
 .cam-cap span { white-space: nowrap; }
 .age.stale { color: var(--warn-ink); }
+.context { flex: none; display: grid; gap: var(--s3); padding-bottom: var(--s4); margin-bottom: var(--s4); border-bottom: 1px solid var(--line); max-height: 40%; overflow: hidden; }
+.context[hidden], .ctx[hidden] { display: none; }
 .answer { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s3); align-items: start; }
 .answer .thumb { width: 72px; aspect-ratio: 4/3; object-fit: cover; background: var(--floor); border-radius: var(--r); display: block; }
 .answer .q { color: var(--muted); font-size: var(--fs-cap); overflow-wrap: anywhere; }
@@ -159,6 +161,11 @@ kbd {
   background: var(--surface); border: 1px solid var(--line); font-size: var(--fs-cap); font-weight: 700;
 }
 .feas-chip.left { transform: translate(-100%, -50%); margin-left: -40px; }
+/* Near the top or bottom edge the chip sits under or over the ring instead of beside it. */
+.feas-chip.below, .feas-chip.above { transform: translate(-50%, 0); margin: 40px 0 0; }
+.feas-chip.above { transform: translate(-50%, -100%); margin: -40px 0 0; }
+.feas-chip.left.below, .feas-chip.left.above { transform: translate(-85%, 0); }
+.feas-chip.left.above { transform: translate(-85%, -100%); }
 .feas-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 .feas-chip.warn { border-color: var(--warn); color: var(--warn-ink); }
 .feas-chip.warn i { background: var(--warn); }
