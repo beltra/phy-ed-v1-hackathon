@@ -1,12 +1,17 @@
 """Mock camera scene for testing without the arm: a recorded demo episode stands in for the table.
 
-Before a skill the scene shows the episode's first top frame (object on the table). When a
-skill starts it replays the episode's frames over the mock skill's duration, so the GUI shows
-the arm moving, then holds the last frame (object gone) for the camera check. After a plan
-ends and the brain stays idle for reset_after_s, the scene resets to the first frame.
+Before a skill the scene shows the default dataset's first top frame (all figurines on the
+table). When a skill starts it replays that skill's own recording (the `dataset` of its
+skills.yaml entry, when it exists locally; the default dataset otherwise) over the mock
+skill's duration, so the GUI shows the arm moving, then holds that episode's last frame
+(object gone) for the camera check. After a plan ends and the brain stays idle for
+reset_after_s, the scene resets to the default first frame.
+
+Limit: consecutive skills come from different recordings, so the table jumps between them
+(each skill starts from its own recording's initial layout, not from where the previous one
+ended). Datasets are decoded in background threads and cached, never on the event thread.
 
 It implements both the camera hub contract (latest()) and FrameSource (grab(), last_path).
-Only the recorded episode's target is coherent: other skills replay the same motion.
 """
 
 from __future__ import annotations
@@ -55,24 +60,75 @@ class MockSceneHub:
         stride: int = 3,
         reset_after_s: float = 20.0,
         frames_dir: Path = FRAMES_DIR,
+        data_root: str | Path | None = None,
     ) -> None:
-        self.frames = load_episode_jpegs(Path(dataset_root), episode, camera_key, stride)
+        self.default_root = Path(dataset_root)
+        self.data_root = Path(data_root) if data_root is not None else self.default_root.parent
+        self.episode = episode
+        self.camera_key = camera_key
+        self.stride = stride
         self.skills = skills
         self.mock_speed = mock_speed
         self.reset_after_s = reset_after_s
         self.frames_dir = frames_dir
         self.last_path: Path | None = None
         self._lock = threading.Lock()
+        self._cache: dict[Path, list[bytes] | None] = {}
+        self._loading: dict[Path, threading.Event] = {}
+        self._frames = self._load(self.default_root, wait=True) or []
+        if not self._frames:
+            raise RuntimeError(f"no frames in {self.default_root}")
         self._index = 0
         self._playing = False
         self._play_token = 0
         self._idle_since: float | None = None
+        for skill in skills.values():
+            self._start_load(self._root_for(skill))
         bus.subscribe(self._on_event)
         threading.Thread(target=self._reset_watch, name="mock-scene-reset", daemon=True).start()
 
+    def _root_for(self, skill: Skill | None) -> Path:
+        if skill is not None:
+            root = self.data_root / skill.dataset
+            if root.is_dir():
+                return root
+        return self.default_root
+
+    def _load_frames(self, root: Path) -> list[bytes] | None:
+        # The configured episode may not exist in a shorter dataset: fall back to the first one.
+        for episode in dict.fromkeys((self.episode, 0)):
+            try:
+                return load_episode_jpegs(root, episode, self.camera_key, self.stride)
+            except (StopIteration, OSError, KeyError, ValueError):
+                continue
+        return None
+
+    def _start_load(self, root: Path) -> threading.Event:
+        with self._lock:
+            done = self._loading.get(root)
+            if done is not None:
+                return done
+            done = self._loading[root] = threading.Event()
+
+        def work() -> None:
+            frames = self._load_frames(root)
+            with self._lock:
+                self._cache[root] = frames
+            done.set()
+
+        threading.Thread(target=work, name="mock-scene-load", daemon=True).start()
+        return done
+
+    def _load(self, root: Path, wait: bool, timeout: float | None = None) -> list[bytes] | None:
+        done = self._start_load(root)
+        if wait and not done.wait(timeout):
+            return None
+        with self._lock:
+            return self._cache.get(root)
+
     def latest(self) -> tuple[bytes | None, float, str]:
         with self._lock:
-            return self.frames[self._index], time.time(), "rollout" if self._playing else "camera"
+            return self._frames[self._index], time.time(), "rollout" if self._playing else "camera"
 
     def grab(self) -> bytes:
         jpeg, _, _ = self.latest()
@@ -88,7 +144,9 @@ class MockSceneHub:
                 self._play_token += 1
                 token = self._play_token
                 self._idle_since = None
-            threading.Thread(target=self._play, args=(token, play_s), daemon=True).start()
+            root = self._root_for(skill)
+            self._start_load(root)
+            threading.Thread(target=self._play, args=(token, root, play_s), daemon=True).start()
         elif e.kind in ("plan_done", "plan_stopped"):
             with self._lock:
                 self._idle_since = time.monotonic()
@@ -96,12 +154,17 @@ class MockSceneHub:
             with self._lock:
                 self._idle_since = None
 
-    def _play(self, token: int, play_s: float) -> None:
-        n = len(self.frames)
+    def _play(self, token: int, root: Path, play_s: float) -> None:
+        started = time.monotonic()
+        frames = self._load(root, wait=True, timeout=max(play_s, 1.0)) or self._cache.get(self.default_root) or self._frames
+        n = len(frames)
         # Finish slightly before the mock runner returns, so the check sees the last frame.
-        step = max(play_s * 0.95, 0.1) / n
+        remaining = max(play_s * 0.95 - (time.monotonic() - started), 0.1)
+        step = remaining / n
         with self._lock:
-            self._playing = True
+            if token != self._play_token:
+                return
+            self._frames, self._index, self._playing = frames, 0, True
         for i in range(n):
             with self._lock:
                 if token != self._play_token:
@@ -118,6 +181,7 @@ class MockSceneHub:
             time.sleep(0.5)
             with self._lock:
                 if self._idle_since is not None and time.monotonic() - self._idle_since > self.reset_after_s:
+                    self._frames = self._cache.get(self.default_root) or self._frames
                     self._index = 0
                     self._playing = False
                     self._idle_since = None

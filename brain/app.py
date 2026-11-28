@@ -15,7 +15,7 @@ from brain.registry import REPO_ROOT, load_registry
 from brain.runner import MockRunner
 from brain.tools import Brain, NoMosaico
 
-DEMO_DATASET = os.path.expanduser("~/mosaico/data/claudeo_bisio_pick_reindeer")
+DEMO_DATASET = os.path.expanduser("~/mosaico/data/claudeo_bisio_pick_santa_t2")
 
 
 def add_backend_args(ap: argparse.ArgumentParser) -> None:
@@ -26,7 +26,8 @@ def add_backend_args(ap: argparse.ArgumentParser) -> None:
                    help="camera: live top camera; dataset: one stored frame; scene: a demo episode "
                         "replayed around each mock skill (before / during / after)")
     g.add_argument("--frames-dataset", default=DEMO_DATASET)
-    g.add_argument("--frames-episode", type=int, default=0)
+    g.add_argument("--frames-episode", type=int, default=10,
+                   help="episode of every dataset the scene replays (10 shows all three figurines in santa_t2)")
     g.add_argument("--frames-which", default="last", help="first | last | frame index")
     g.add_argument("--vlm-model", default="claude-opus-5-5")
     g.add_argument("--mosaico", choices=["none", "local"], default="none",
