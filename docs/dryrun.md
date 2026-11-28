@@ -90,3 +90,53 @@ Rehearsal of the whole pipeline on `lerobot/svla_so101_pickplace` (LeRobot v3.0,
 - **Recording:** Esc pressed at the start of a new episode crashes `lerobot-record` on an
   empty episode, after the previous one was saved. Resume with `--resume=true`. In 0.7,
   `num_episodes` then counts only the new episodes.
+
+## Day 1 evening: measured (verified: ran it)
+
+- **What improved the picks:** slow, centred demos with the other figurines within 5-10 cm,
+  foam on, wrist turned to the object (`*_t3`, 50 per figurine). snowman_t3 then DAgger
+  (`act_pick_snowman_t3_dagger1`, 50 demos + 21 corrections) is the best policy so far: about
+  2 of 3 successful in the user's rollouts. A 10k fine-tune with 10 more corrections
+  (`dagger2`) was worse. `n_action_steps` 10 hovers, 25 is too slow for a 25 s episode.
+- **SmolVLA follows the task string:** `smolvla_figurines` (old t2 data, no foam) went to the
+  snowman in 3/3 episodes with the snowman prompt and to the reindeer/santa area in 4/4 with
+  the reindeer prompt, same layout. It did not complete grasps (3-6 closes per episode).
+  Inference on the laptop: 6.7 ms per step, up to 280 ms when it plans a new 50-step chunk.
+- **Cube tower, one ACT for the whole stack, fails at the second step** (lr2 30k, the other
+  PC's 25k on 87 episodes, 12 runs). The first grasp is right (shoulder pan +16..+23 deg,
+  where the demos grasp first); then it closes on the centre cube (pan -10..+3 deg) instead of
+  placing. All 93 demos grasp in the same order (+20 then -25 deg), so the order is not the
+  cause. Inferred: no memory (ACT sees one frame) plus 2-3 cm error, and at the placing moment
+  the top camera is covered by the arm while the held cube fills the wrist view.
+  Response: a two-phase split cut at the first release (`act_cube_tower_phase1/2`) and
+  Diffusion Policy on the 93 episodes (`diffusion_cube_tower`).
+- **Image dataset <-> AV1 video for upload** (`tools/conv_fast/`): 17 GB -> 471 MB, encoded on
+  the laptop in about 7 min, decoded on the box (`--workers 6`) in 6 min. Round trip: every
+  non-image column identical, images 39-45 dB PSNR. The encoder output is byte-identical to
+  lerobot's `convert_image_to_video_dataset`, which is 8-9x slower (it writes and re-reads
+  every frame as a temp PNG on one thread).
+- **Diffusion Policy on the box:** batch 32 at 240x320 (`--policy.resize_shape=[240,320]
+  --policy.crop_ratio=0.9`): 0.38 s/step alone, 8.4 GB GPU; 1.15 step/s while sharing with one
+  ACT run. The training process takes 9.7 GB RAM plus about 2 GB per dataloader worker.
+
+## Day 1 evening: lessons
+
+- **`--dataset.exclude_episodes` / `--dataset.episodes` on a large dataset is CPU-bound:**
+  1.2 step/s on 60k frames against 6 step/s for a filtered copy made with
+  `lerobot-edit-dataset --operation.type delete_episodes` (episodes are renumbered).
+- **`lerobot-edit-dataset --operation.type recompute_stats` writes a full copy** of the dataset
+  to `~/.cache/huggingface/lerobot/<repo>_recomputed_stats`. On a full disk compute the stats
+  in place with `compute_episode_stats` + `aggregate_stats` + `write_stats`.
+- **Diffusion needs `diffusers`** (`lerobot[diffusion]`, 0.38-0.40), which the lock file does not
+  include; install it into the box venv and call `.venv/bin/lerobot-train` directly, because
+  `uv run` re-syncs the venv to the lock file.
+- **torchcodec needs system FFmpeg.** The box had none, so lerobot fell back to pyav;
+  `apt install ffmpeg` fixed it. The laptop's FFmpeg 8 does not load in torchcodec either.
+- **A dataset on the USB SSD trains I/O-bound:** two ACT runs reading from it went from
+  2.7 step/s to 1-3 s/step once a third process read from it too. Keep training data on the
+  internal disk; use the SSD for transfer and backup. `HF_DATASETS_CACHE` and `TMPDIR` can point
+  at the SSD when the internal disk is full.
+- **Changing Wi-Fi kills running rsyncs** (broken pipe) and can leave orphan `rsync --server`
+  processes on the box. Retry in a loop with `--partial`.
+- **Box RAM (30 GB) is the limit, not GPU memory:** one diffusion and one ACT run leave about
+  5 GB available. Every queued job waits for MemAvailable >= 8 GB.
