@@ -23,8 +23,9 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   **Done when:** a real voice session shows listening / thinking / speaking correctly and the leftovers in `docs/gui/review_fixes.md` are closed.
   -> `brain/static/dashboard.js`, `brain/voice.py` `VoiceStateTracker`
 
-- [ ] Feasibility on the new table: the colour detector missed the reindeer that Claude saw, and the coverage map is from the old camera.
-  **Done when:** after the new demos are ingested, `just coverage` rebuilds the map and check() finds the target on a live frame.
+- [ ] Feasibility on the new table: reindeer coverage is still from last night's camera; santa and snowman coverage built from the `_t2` data (local, not yet from Mosaico).
+  Detector rebuilt and measured held-out (`docs/feasibility.md`): 0 wrong detections, recall 87-100%.
+  **Done when:** reindeer demos on the new table exist, all `_t2` data is ingested, and `just coverage <skill>` rebuilds each map from Mosaico.
   -> `brain/detector.py`, `scripts/build_coverage.py`
 
 ## 2. Next (Sunday)
