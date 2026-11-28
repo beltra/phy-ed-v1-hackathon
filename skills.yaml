@@ -14,7 +14,7 @@ skills:
     target: reindeer
     task: "Pick up the reindeer and put it in the box"
     checkpoint: ~/mosaico/outputs/train/act_reindeer_pipetest/checkpoints/last/pretrained_model
-    dataset: claudeo_bisio_pick_reindeer
+    dataset: claudeo_bisio_pick_reindeer_t2
     duration_s: 25
     aliases: [reindeer, deer, rudolph]
     check: "Is the reindeer gone from the table?"
