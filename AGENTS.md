@@ -48,6 +48,8 @@ uv run python -m brain.console       # text console, mock backends by default
   start pose (about 3 s) and then disables torque.
 - **Safety defaults stay:** stop is always reachable locally (key), not only through the LLM;
   pause and redirect act at skill boundaries only.
+- **Hardware settings live in `~/mosaico/.env`** (arm ports and ids, camera indexes), where the
+  arms are found and calibrated. `just arms` copies them here; `just demo` does it on every start.
 - **Cameras:** one process per V4L2 camera. While a runner holds the cameras
   (`holds_cameras`), perception must not open them.
 

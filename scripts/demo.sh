@@ -14,6 +14,12 @@ URL="http://127.0.0.1:${PORT}/"
 die() { echo "demo: $*" >&2; exit 1; }
 
 [ -f .env ] || die ".env missing"
+# Arm ports, ids and cameras come from ~/mosaico/.env, where the arms are found and calibrated.
+if [ "$MODE" = "robot" ]; then
+    uv run python scripts/sync_hardware_env.py || die "fix the hardware above (see \`just arms\`)"
+else
+    uv run python scripts/sync_hardware_env.py >/dev/null || true
+fi
 set -a; . ./.env; set +a
 for k in ANTHROPIC_API_KEY ELEVENLABS_API_KEY ELEVENLABS_AGENT_ID; do
     [ -n "${!k:-}" ] || die "$k is empty in .env"
@@ -22,7 +28,6 @@ done
 case "$MODE" in
     robot)
         BACKENDS=(--runner rollout --perception claude-api --frames camera --mosaico local --ingest-rollouts)
-        [ -e "${FOLLOWER_PORT:-/nonexistent}" ] || die "follower arm not found at FOLLOWER_PORT"
         [ -e "/dev/video${TOP_CAM:-x}" ] || die "top camera /dev/video${TOP_CAM:-?} not found"
         ;;
     mock)

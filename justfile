@@ -8,6 +8,10 @@ default:
 test:
     uv run pytest -q
 
+# copy arm ports/ids and cameras from ~/mosaico/.env, then check ports and calibration files
+arms:
+    uv run python scripts/sync_hardware_env.py
+
 # local Mosaico stack (lives in ~/mosaico)
 mosaico-up:
     cd ~/mosaico && just mosaico-up
