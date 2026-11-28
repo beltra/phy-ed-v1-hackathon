@@ -157,7 +157,7 @@ class MosaicoQueries:
 
     def _all_names(self) -> list[str]:
         if not self._fresh(self._names):
-            names = [n for n in self._get_client().list_sequences() if n.startswith(self.team)]
+            names = [n for n in self._get_client().list_sequences() if n.startswith(self.team + "_")]
             self._names = (self._clock(), names)
         return self._names[1]
 
@@ -167,7 +167,7 @@ class MosaicoQueries:
 
             resp = self._get_client().query(QuerySequence().with_user_metadata("eval", eq=True))
             names = [] if resp is None else [item.sequence.name for item in resp.items]
-            self._eval_names = (self._clock(), [n for n in names if n.startswith(self.team)])
+            self._eval_names = (self._clock(), [n for n in names if n.startswith(self.team + "_")])
         return self._eval_names[1]
 
     def _record(self, name: str) -> SequenceInfo | None:
