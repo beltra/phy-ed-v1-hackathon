@@ -10,8 +10,9 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   The top camera sees only the box edge, so checks ask "gone from the table" (lenient: it passes on "hidden under the arm").
   **Done when:** a last demo frame shows the figurine inside the box and the check question is back to "inside the box".
   -> `docs/perception.md`, `skills.yaml`
-- [ ] Runner A on the arm: startup time, stop returns home, Foxglove stream cost in the control loop. [HW]
-  **Done when:** the checks in `docs/robot_runs.md` are filled in with measured values.
+- [ ] Runner A on the arm: one full 25 s run (ok + check), handover gaps, and whether the GUI shows rollout frames. [HW]
+  Startup, stop-returns-home and Foxglove cost are measured (`docs/robot_runs.md`, 2026-11-28).
+  **Done when:** the remaining blank rows in `docs/robot_runs.md` are filled.
   -> `brain/runner_rollout.py`, `brain/camera_hub.py`
 - [ ] Rollout outcome ingest on a real rollout dataset (validated, then injected with success). [HW]
   **Done when:** a real rollout appears in Mosaico and `success_rate` counts it.
@@ -21,6 +22,10 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
 - [ ] GUI leftovers: right-hand stage sheets can hide a target ring at x > 0.7 (1440 px); voice pill states untested with a real mic.
   **Done when:** a real voice session shows listening / thinking / speaking correctly and the leftovers in `docs/gui/review_fixes.md` are closed.
   -> `brain/static/dashboard.js`, `brain/voice.py` `VoiceStateTracker`
+
+- [ ] Feasibility on the new table: the colour detector missed the reindeer that Claude saw, and the coverage map is from the old camera.
+  **Done when:** after the new demos are ingested, `just coverage` rebuilds the map and check() finds the target on a live frame.
+  -> `brain/detector.py`, `scripts/build_coverage.py`
 
 ## 2. Next (Sunday)
 

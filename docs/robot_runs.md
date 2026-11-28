@@ -72,19 +72,19 @@ PY
 
 | Field | Value |
 |---|---|
-| Date / operator | |
-| Full run: RunResult.ok / error | |
-| Full run: startup_s (spawn to control_running) | |
-| Full run: control_s (target 25) | |
-| Full run: wall_s | |
+| Date / operator | 2026-11-28 08:33, run from `just demo` (voice: "Pick up the reindeer"), act_reindeer_pipetest/last on the new table |
+| Full run: RunResult.ok / error | not a full run: stopped locally (SIGINT) after 12.6 s of control, see cancel rows |
+| Full run: startup_s (spawn to control_running) | 7.45 s (policy loaded 4.36 s, robot connected 7.44 s) |
+| Full run: control_s (target 25) | 14.1 s until the stop |
+| Full run: wall_s | 25.8 s |
 | Full run: arm returned home at end? (y/n, seconds) | |
-| Full run: home_to_finish_s | |
-| Full run: dataset_root exists, meta/info.json present? | |
-| Full run: did the keyboard listener or a missing display cause any warning in the log? | |
-| Cancel run: seconds from SIGINT to process exit | |
-| Cancel run: arm returned to start pose before torque off? | |
-| Cancel run: dataset saved (partial episode)? | |
-| Camera frames OK (no tearing / timeouts in log)? | |
+| Full run: home_to_finish_s | 3.45 s |
+| Full run: dataset_root exists, meta/info.json present? | yes; 1 episode, 370 frames at 30 fps; `validate_dataset.py`: all episodes qualify |
+| Full run: did the keyboard listener or a missing display cause any warning in the log? | one WARNING "Keyboard controls unavailable" (expected: no TTY); harmless |
+| Cancel run: seconds from SIGINT to process exit | 5.7 s (loop ended 1.5 s after SIGINT, home move 3.45 s, exit) |
+| Cancel run: arm returned to start pose before torque off? | log shows returning_home then finished, exit 0; visual confirmation by the operator: UNKNOWN |
+| Cancel run: dataset saved (partial episode)? | yes ("saving any in-progress episode") |
+| Camera frames OK (no tearing / timeouts in log)? | no camera errors in the log |
 | Notes | |
 
 ## Camera hub: shared top-camera stream
@@ -127,11 +127,11 @@ must have released it on exit).
 | Field | Value |
 |---|---|
 | Cadence summary without display (Hz, over-budget ticks) | |
-| Cadence summary with display (Hz, over-budget ticks) | |
-| "running slower" warnings with display (count) | |
+| Cadence summary with display (Hz, over-budget ticks) | 29.27 Hz, 0/369 over the 33.3 ms budget (work mean 4.4 ms, worst 14.1 ms); first inference 151 ms then 8.6 ms |
+| "running slower" warnings with display (count) | 0 |
 | Gap camera -> rollout (s) | |
 | Gap rollout -> camera (s) | |
-| Camera reopened at first attempt? | |
+| Camera reopened at first attempt? | camera_released and camera_resumed events both logged; whether the GUI stream showed rollout frames: UNKNOWN (not logged) |
 
 ## Unverified on hardware
 
