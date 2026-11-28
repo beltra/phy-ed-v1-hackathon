@@ -64,3 +64,44 @@ claudeo_bisio_pick_reindeer, first and last top frame each (16 frames).
 "Inside the box" fails on every last frame for every model: the box interior is out of
 view and the models (correctly) refuse to confirm. Default perception model: claude-opus-5-5.
 16 frames from one session carry little statistical weight; venue lighting is untested.
+
+## New table setup (_t2 datasets), 2026-11-28 (measured)
+
+Command (per dataset and model; the four runs ran in parallel, so latencies are slightly pessimistic):
+`uv run python scripts/eval_perception.py --backend api --dataset ~/mosaico/data/claudeo_bisio_pick_<t>_t2 --target <t> --episodes 0 1 2 3 4 5 6 7 --look-first-only --model <m>`.
+Episodes 0-7 of claudeo_bisio_pick_santa_t2 and claudeo_bisio_pick_snowman_t2, first frame (expected
+check false) and last frame (expected true) of `observation.images.top`; 16 check calls per row.
+Check questions come from skills.yaml ("Is Santa gone from the table?", "Is the snowman gone from the
+table?"). Look question on the 8 first frames: "Which figurines are on the table and where?"
+Frames viewed by hand (santa ep0 first/last, snowman ep5 first, the 4 wrong ones): the first-frame and
+last-frame assumption holds there (all three figurines on the table at the start; target gone at the end).
+The other first/last frames were not viewed; for them correct first-frame answers are only consistent with it.
+
+| dataset | model | check accuracy | check median / max | look: all 3 figurines named | look median / max |
+|---|---|---|---|---|---|
+| santa_t2 | claude-opus-5-5 | 16/16 | 2.6 s / 4.5 s | 8/8 | 2.4 s / 2.7 s |
+| santa_t2 | claude-haiku-5-5 | 13/16 | 2.4 s / 5.0 s | 7/8 | 1.6 s / 2.0 s |
+| snowman_t2 | claude-opus-5-5 | 16/16 | 1.9 s / 4.4 s | 8/8 | 2.2 s / 2.7 s |
+| snowman_t2 | claude-haiku-5-5 | 15/16 | 1.8 s / 4.5 s | 8/8 | 1.5 s / 1.9 s |
+
+"Named" is the model's reply listing reindeer, snowman and santa; positions were not scored. The one
+haiku miss (santa ep2 first) listed only reindeer and santa and called the snowman "a blue ornament-like object".
+
+Wrong cases (all claude-haiku-5-5, all on last frames, all false negatives; opus had none):
+
+- santa ep0 last: "small red-and-white figurine near the bottom left is still on the table". Frame: the
+  figure at bottom left is the snowman (blue hat seen from above, red scarf bits); Santa is gone. Snowman taken for Santa.
+- santa ep3 last: "a small red spot on the central figure makes it uncertain whether Santa is present".
+  Frame: reindeer and the snowman (blue hat, red bits) only; Santa gone. Unsure, so failed conservatively.
+- santa ep4 last: "a red-and-white figurine sits at the center of the table". Frame: that is the snowman; Santa gone.
+- snowman ep1 last: reason says "no snowman appears on the table ... could be hidden in the box" yet
+  success=false. Frame: Santa and reindeer only, snowman gone. Reasoning and verdict contradict each other.
+
+Pattern: the snowman seen from above (blue hat, red scarf) is confusable with Santa for haiku.
+Inferred from 3 of 3 santa errors, not tested further.
+
+Recommendation: keep claude-opus-5-5 as the default. It was 32/32 on check and 16/16 on look at about
+2 s per call, only ~0.5-1 s slower than haiku; the Santa check matters most and haiku fails it 3/16
+by mistaking the snowman for Santa. Haiku is acceptable only where a false "not gone" (a wasted retry) is cheap.
+Caveats: 16 frames per dataset from one session, no statistical weight; venue lighting and the red box
+position are untested; "gone from the table" also passes if the figurine fell off the table or is under the arm.
