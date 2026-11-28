@@ -65,6 +65,17 @@ def test_agent_config_has_all_tools_and_prompt():
     assert "[robot event]" in cfg["agent"]["prompt"]["prompt"]
 
 
+def test_agent_prompt_lists_every_skill_with_aliases():
+    mod = load_create_agent()
+    skills = load_registry()
+    cfg = mod.build_conversation_config("gemini-3.5-flash", "voice", "eleven_v4_turbo")
+    prompt = cfg["agent"]["prompt"]["prompt"]
+    assert "# Skills" in prompt
+    for skill in skills.values():
+        assert skill.id in prompt
+        assert all(alias in prompt for alias in skill.aliases)
+
+
 def test_write_agent_id_replaces_only_that_line(tmp_path):
     mod = load_create_agent()
     env = tmp_path / ".env"

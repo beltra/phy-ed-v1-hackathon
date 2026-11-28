@@ -29,7 +29,9 @@ def add_backend_args(ap: argparse.ArgumentParser) -> None:
     g.add_argument("--frames-episode", type=int, default=10,
                    help="episode of every dataset the scene replays (10 shows all three figurines in santa_t2)")
     g.add_argument("--frames-which", default="last", help="first | last | frame index")
-    g.add_argument("--vlm-model", default="claude-opus-5-5")
+    g.add_argument("--vlm-model", default="claude-opus-5-5", help="model for the post-skill success check")
+    g.add_argument("--look-model", default="claude-haiku-5-5",
+                   help="model for look(): describing the table is on the voice reply path, so it uses the faster model")
     g.add_argument("--mosaico", choices=["none", "local"], default="none",
                    help="local = MOSAICO_HOST/MOSAICO_PORT from .env")
     g.add_argument("--ingest-rollouts", action="store_true",
@@ -111,12 +113,13 @@ def build_brain(args: argparse.Namespace) -> Brain:
         runner = MockRunner(speed=args.mock_speed, fail_skills=set(filter(None, args.mock_fail.split(","))))
 
     if args.perception == "mock":
-        perception = MockPerception()
+        perception = look_perception = MockPerception()
     else:
         from brain.perception_claude import ClaudePerception
 
         backend = "api" if args.perception == "claude-api" else "cli"
         perception = ClaudePerception(frames, model=args.vlm_model, backend=backend)
+        look_perception = ClaudePerception(frames, model=args.look_model, backend=backend)
 
     if args.mosaico == "local":
         from brain.mosaico_q import MosaicoQueries
@@ -137,7 +140,8 @@ def build_brain(args: argparse.Namespace) -> Brain:
         feasibility = FeasibilityChecker(frames, DefaultDetector())
 
     executor = PlanExecutor(skills, runner, perception, bus)
-    brain = Brain(skills, executor, perception, bus, mosaico, feasibility=feasibility)
+    # Brain.look uses look_perception; the executor's success checks keep the more accurate model.
+    brain = Brain(skills, executor, look_perception, bus, mosaico, feasibility=feasibility)
     brain.camera_hub = camera_hub
 
     if args.ingest_rollouts and args.mosaico != "none":

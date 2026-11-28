@@ -70,7 +70,23 @@ def to_client_tool(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 TURN_TIMEOUT_S = -1
+SOFT_TIMEOUT_S = 1.2
 MAX_SESSION_S = 3600
+
+
+def skills_section() -> str:
+    """Skill ids with what they move and their aliases, so the agent maps speech to ids without
+    a list_skills round trip."""
+    lines = ["# Skills", "", "Skill ids for run_plan, replace_next and query_mosaico:"]
+    for s in load_registry().values():
+        aliases = ", ".join(s.aliases) if s.aliases else "none"
+        state = "trained" if s.trained else "not trained yet (it will fail)"
+        lines.append(f"- {s.id}: moves the {s.target or s.skill} into the box; aliases: {aliases}; {state}")
+    return "\n".join(lines) + "\n"
+
+
+def build_prompt() -> str:
+    return PROMPT_PATH.read_text().rstrip() + "\n\n" + skills_section()
 
 
 def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[str, Any]:
@@ -80,16 +96,30 @@ def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[s
             "first_message": FIRST_MESSAGE,
             "language": "en",
             "prompt": {
-                "prompt": PROMPT_PATH.read_text(),
+                "prompt": build_prompt(),
                 "llm": llm,
                 "temperature": 0.3,
                 "tools": tools,
+                # look and the feasibility checks are independent; running them together saves a round trip.
+                "enable_parallel_tool_calls": True,
             },
         },
         "tts": {"voice_id": voice_id, "model_id": tts_model},
         # Push-to-talk sends silence while the mic is off, which the server counts as the user
         # not answering: with the default 7 s turn_timeout the agent asks "are you still there?".
-        "turn": {"turn_timeout": TURN_TIMEOUT_S, "silence_end_call_timeout": -1},
+        "turn": {
+            "turn_timeout": TURN_TIMEOUT_S,
+            "silence_end_call_timeout": -1,
+            # The LLM speaks only after its tool calls return (look takes seconds); the platform's
+            # soft-timeout filler gives the operator an early spoken cue that the request landed.
+            "soft_timeout_config": {
+                "timeout_seconds": SOFT_TIMEOUT_S,
+                "message": "On it.",
+                "additional_soft_timeout_messages": ["Looking at the table."],
+                "max_soft_timeouts_per_generation": 2,
+                "disable_until_first_user_message": True,
+            },
+        },
         "conversation": {"max_duration_seconds": MAX_SESSION_S},
     }
 
