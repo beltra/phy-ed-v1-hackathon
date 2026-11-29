@@ -24,7 +24,7 @@ from dotenv import load_dotenv  # noqa: E402
 from brain.registry import load_registry, load_tasks  # noqa: E402
 from brain.tools import tool_specs  # noqa: E402
 
-AGENT_NAME = "claudeo_bisio robot"
+AGENT_NAME = "Claudio (claudeo_bisio)"
 PROMPT_PATH = REPO_ROOT / "brain" / "agent_prompt.md"
 ENV_PATH = REPO_ROOT / ".env"
 
@@ -33,7 +33,7 @@ DEFAULT_LLM = "gemini-3.5-flash"
 # Premade "George" voice, the default in the ElevenLabs agent docs.
 DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
 DEFAULT_TTS_MODEL = "eleven_v4_turbo"
-FIRST_MESSAGE = "Ready. What should I do?"
+FIRST_MESSAGE = "Hi, I'm Claudio. What should I do?"
 
 # look() runs a VLM call; everything else answers from local state.
 RESPONSE_TIMEOUT_SECS = {"look": 60}

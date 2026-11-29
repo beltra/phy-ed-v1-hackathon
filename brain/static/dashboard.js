@@ -16,7 +16,11 @@ let steps = [];                    // {id, status, attempt}
 let plan = {phase: "idle"};        // idle | running | paused | stopped | done | failed
 let status = null, ar = 4 / 3;
 let lastStarted = null;            // {skill, attempt} from the latest step_started
+// The overlay shows one skill at a time: its demo start positions and, from its own feasibility
+// result, where its target is now. Results are kept per skill because the agent checks several
+// skills in one turn and they arrive in any order.
 let focusSkill = null, coverage = null, feas = null;
+const covBySkill = {}, feasBySkill = {};
 const mq = {};
 let mqFocus = null, lastQuestion = "";
 let micOn = false, voiceConnected = null;
@@ -292,10 +296,18 @@ setInterval(pollHealth, 1000); pollHealth();
 
 /* ---------- overlay ---------- */
 async function loadCoverage(skill) {
-  if (!skill || skill === focusSkill) return;
+  if (!skill) return;
   focusSkill = skill;
-  try { coverage = await (await fetch("/coverage?skill=" + encodeURIComponent(skill), {cache: "no-store"})).json(); }
-  catch (_) { coverage = null; }
+  feas = feasBySkill[skill] || null;
+  coverage = covBySkill[skill] || null;
+  drawOverlay(); renderFeas();
+  if (covBySkill[skill]) return;
+  let c = null;
+  try { c = await (await fetch("/coverage?skill=" + encodeURIComponent(skill), {cache: "no-store"})).json(); }
+  catch (_) { c = null; }
+  if (c) covBySkill[skill] = c;
+  if (focusSkill !== skill) return;  // another skill took the overlay while this one loaded
+  coverage = c;
   drawOverlay(); renderFeas();
 }
 function drawOverlay() {
@@ -475,6 +487,9 @@ function handle(e, show) {
       loadCoverage(d.skill); break; }
     case "check_passed": {
       const s = find(d.skill); if (s) s.status = "passed";
+      // The target has moved, so its feasibility spot is stale.
+      delete feasBySkill[d.skill];
+      if (focusSkill === d.skill) { feas = null; drawOverlay(); renderFeas(); }
       renderAnswer({title: `Checked ${skillName(d.skill)}`, text: "It worked. " + (d.reason || ""), frame_path: d.frame_path});
       break; }
     case "check_failed": {
@@ -501,7 +516,12 @@ function handle(e, show) {
         else renderAnswer({title: lastQuestion || "What it sees", text: r.answer || "", why: r.reasoning, latency_s: r.latency_s, frame_path: r.frame_path});
       } else if (d.tool === "query_mosaico") {
         if (p.query === "feasibility" || r.verdict) {
-          if (r.ok) { feas = r; loadCoverage(r.skill); drawOverlay(); renderFeas(); }
+          if (r.ok && r.skill) {
+            feasBySkill[r.skill] = r;
+            // While a plan runs the overlay stays on the running step.
+            const busy = plan.phase === "running" || plan.phase === "paused";
+            if (!busy || r.skill === focusSkill) loadCoverage(r.skill);
+          }
         } else mqAdd(r, p);
       }
       break; }

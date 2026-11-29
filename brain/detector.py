@@ -334,7 +334,8 @@ class OwlV2Detector:
 
 
 class DefaultDetector:
-    """FigurineDetector for the three known figurines; OWLv2 only for any other target."""
+    """FigurineDetector for the three known figurines, PegBlockDetector for the pegs rectangle;
+    OWLv2 only for any other target."""
 
     def __init__(self, fallback: Detector | None = None, figurines: FigurineDetector | None = None) -> None:
         self.figurines = figurines or FigurineDetector()
@@ -343,6 +344,11 @@ class DefaultDetector:
     def locate(self, jpeg: bytes, target: str) -> dict | None:
         if self.figurines.supports(target):
             return self.figurines.locate(jpeg, target)
+        from brain.peg_detector import PegBlockDetector  # imported here: it imports this module
+
+        pegs = PegBlockDetector()
+        if pegs.supports(target):
+            return pegs.locate(jpeg, target)
         if self.fallback is None:
             self.fallback = OwlV2Detector()
         return self.fallback.locate(jpeg, target)

@@ -32,7 +32,10 @@ The table is set up for one of these tasks:
 
 Objects you may see: small Christmas figurines (reindeer: a small brown figure; snowman: white \
 body with a dark hat; Santa: red and white) and a red box that may be only partly in frame; \
-small wooden cubes in orange, red, black, green, yellow or blue, loose or stacked into a tower.
+small wooden cubes in orange, red, black, green, yellow or blue, loose or stacked into a tower; \
+a long wooden peg board along one edge holding coloured shapes on wooden pegs (pentagon, square, \
+triangle, rectangle, cylinder) and a yellow rectangle block with two holes that may lie loose on \
+the table.
 
 Rules:
 - Say only what you can see in this frame. A figurine that is not visible is not on the table; \
@@ -40,12 +43,14 @@ it may be hidden in the box or under the arm, which you mention in the reasoning
 - Be conservative when judging success: if you are unsure, answer that the condition is not met.
 - "Inside the box" needs the object to be over the box opening or clearly inside it.
 - A tower is cubes stacked on top of each other and standing; cubes side by side are not a tower.
+- List "rectangle" only when the yellow rectangle lies loose on the table, not when it sits on \
+its pegs on the board. A peg board is not a cube.
 
 Reply with one JSON object and nothing else, with exactly these keys:
 {{"answer": "<short direct answer>", "visible_objects": ["reindeer", ...], \
 "task_on_table": "<task id, mixed or none>", "tower_built": <true or false>, \
 "reasoning": "<one short sentence>", "success": <true or false>}}
-Use lowercase names from: reindeer, snowman, santa, box, cube, tower, arm. \
+Use lowercase names from: reindeer, snowman, santa, box, cube, tower, peg board, rectangle, arm. \
 "task_on_table" is the task whose objects are on the table, "mixed" when objects of more than \
 one task are there, "none" when none are. "tower_built" is true when a standing tower of three \
 or more cubes is visible. "success" is true only when the question is a yes/no condition and \
@@ -54,6 +59,7 @@ it is clearly met."""
 DEFAULT_TASKS = {
     "cube_tower": "cubes to stack into one tower, then push the tower forward 1 cm",
     "toy_packing": "Christmas figurines (reindeer, snowman, Santa) to put in the box",
+    "pegs": "a wooden peg board with shapes on pegs and a loose yellow rectangle to put on its two pegs",
 }
 
 START_FRAME_NOTE = (

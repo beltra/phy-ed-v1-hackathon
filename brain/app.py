@@ -19,7 +19,8 @@ DEMO_DATASET = os.path.expanduser("~/mosaico/data/claudeo_bisio_pick_snowman_t3"
 # The table the mock scene starts from: dataset and episode whose first frame is shown before a plan.
 MOCK_TABLES = {
     "toys": (DEMO_DATASET, 10),  # all three figurines and the box visible
-    "cubes": (os.path.expanduser("~/mosaico/data/claudeo_bisio_cube_tower"), 52),  # three loose cubes; push demo 71 pushes the same colours
+    "cubes": (os.path.expanduser("~/mosaico/data/claudeo_bisio_cube_push_v2"), 0),  # a built tower; the only cube data on the laptop
+    "pegs": (os.path.expanduser("~/mosaico/data/claudeo_bisio_pegs_cube"), 13),  # board and a loose rectangle
 }
 
 

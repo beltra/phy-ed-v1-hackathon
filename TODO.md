@@ -41,6 +41,14 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
 - [ ] Cube coverage is from the local `claudeo_bisio_cube_tower` while it is still being recorded; rebuild when recording ends.
   **Done when:** `just coverage stack_tower` rebuilds it from Mosaico.
 
+## 1c. Pegs task (rectangle on the pegs)
+
+- [ ] `place_rectangle_pegs`: ACT on `claudeo_bisio_pegs_cube` training on the cloud box (`outputs/train/act_pegs_cube`, 20k steps); `checkpoint` is null in `skills.yaml`. [HW]
+  look recognises the pegs table (task `pegs`, "rectangle" listed only while loose) and feasibility has a
+  40-demo coverage map; both checked on first and last frames of 3 demos.
+  **Done when:** a checkpoint is pulled to the laptop, set in `skills.yaml`, and an arm run is recorded in `docs/robot_runs.md`.
+  -> `skills.yaml`
+
 ## 2. Next (Sunday)
 
 - [ ] Runner B: warm `lerobot-rollout --interactive`, look() through `/vqa` with `--planner`. [HW]
