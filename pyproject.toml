@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Prep tooling for the Mosaico 'Physical Education Vol. 1' hackathon (team claudeo_bisio)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "lerobot[feetech,dataset,training,viz]==0.7.0",
+    "lerobot[feetech,dataset,training,viz,deepdiff-dep]==0.7.0",
     # LeRobot bridge (`mosaico inject lerobot`) is only on main (0.8.0, unreleased on PyPI as of 2026-11-21)
     "mosaicolabs[cli]",
     "elevenlabs>=2.79,<3",
