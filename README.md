@@ -1,88 +1,106 @@
-# Mosaico hackathon prep (team `claudeo_bisio`)
+# phy-ed-v1-hackathon: a voice-driven SO-101 arm
 
-Private prep repo for **Physical Education Vol. 1** (Mosaico, Albert School Milan, 27–29 Nov 2026):
-teach SO-101 arms three tasks by demonstration, curate the data in Mosaico, train policies,
-add ElevenLabs voice. The event work happens in a **separate repo**; this one holds generic
-tooling, the rehearsal and notes. Official docs: the Notion *Hacker guide* (Tools & Perks, FAQ,
-Exercises).
+Team `claudeo_bisio` at the Mosaico **Physical Education Vol. 1** hackathon (Albert School Milan,
+27-29 Nov 2026). The challenge: teach SO-101 arms three tasks by demonstration (packing toy
+figurines into a box, a shape-on-pegs rack, cube stacking), curate the demonstrations in
+[Mosaico](https://github.com/mosaico-labs/mosaico), train LeRobot policies, and let people drive the
+arm by voice.
 
-## Setup (each laptop, before Wednesday 25 Nov)
+What is here:
+
+- **Brain** (`brain/`): an ElevenLabs voice agent whose LLM is the only decision-maker. It calls
+  tools that look at the table (a VLM on the static camera), check feasibility against the demo
+  coverage, run a plan of skills through `lerobot-rollout`, verify each skill with the camera
+  (one retry), narrate progress, and answer questions from the team's data in Mosaico.
+- **Operator GUI** (`brain/static/`, `brain/dashboard.py`): live camera, plan and skill state,
+  voice state, event log and Mosaico data panel, in light and dark themes.
+- **Data and training tooling** (`tools/`, `justfile`): record, validate against the event's data
+  rules, ingest into Mosaico, ship datasets to a cloud GPU as video, train ACT / Diffusion /
+  SmolVLA, run and evaluate policies, DAgger corrections.
+- **Field notes** (`docs/`): the design, the rehearsal, what worked on the arm and what did not.
+
+| | |
+|---|---|
+| ![GUI, light theme, running a plan](docs/gui/light-1707-running.png) | ![GUI, dark theme, idle](docs/gui/dark-1440-idle.png) |
+
+## Models and data
+
+Policies on Hugging Face (`just fetch-models` downloads the ones `skills.yaml` uses into `models/`):
+
+| skill | model |
+|---|---|
+| pick the reindeer / snowman / santa into the box | `beltra2002/phy-ed-v1-act-pick-reindeer`, `-act-pick-snowman`, `-act-pick-santa` |
+| stack cube 1, cube 2 | `beltra2002/phy-ed-v1-act-cube-act1`, `-act-cube-act2` |
+| push the built tower | `beltra2002/phy-ed-v1-act-cube-push` |
+| rectangle on the pegs | `beltra2002/phy-ed-v1-act-pegs-cube` |
+| cube tower, Diffusion Policy (50k steps) | `beltra2002/phy-ed-v1-diffusion-cube-tower`, see [docs/diffusion](docs/diffusion/README.md) |
+| cube tower / figurines, SmolVLA (8k steps) | `beltra2002/phy-ed-v1-smolvla-cube-tower`, `-smolvla-figurines` |
+
+The recorded demonstrations (LeRobot v3.0, about 800 episodes over 17 datasets) are listed in
+[docs/datasets.md](docs/datasets.md); the Hugging Face copies are private.
+
+## Setup
 
 ```bash
-git clone git@github.com:beltra/mosaico-hackathon-prep.git && cd mosaico-hackathon-prep
-bash scripts/bootstrap.sh      # uv, just, Python 3.12 env (~3-6 GB), .env from .env.example
-just doctor                    # everything PASS; WARNs about ssh/keys/arms are expected before the event
+git clone https://github.com/beltra/phy-ed-v1-hackathon.git && cd phy-ed-v1-hackathon
+bash scripts/bootstrap.sh      # uv, just, Python 3.12 env, .env from .env.example
+just doctor                    # environment check
+uv run pytest -q               # brain tests: mocks only, no hardware or network
+just gui-demo                  # the GUI with a fake camera and a looping mock plan, no keys needed
 ```
 
-Linux: add yourself to `dialout` once (`sudo usermod -aG dialout $USER`, then log out/in), or use
-`just ports-permission` after plugging the arms. macOS: ports look like `/dev/tty.usbmodemXXXX`.
+Linux: add yourself to `dialout` (`sudo usermod -aG dialout $USER`) or run `just ports-permission`
+after plugging the arms. `sounddevice` needs `apt install libportaudio2`.
 
-Bring: laptop + charger, **USB-A ports or a USB-C→A hub** (2 arms + 1 static camera; the wrist camera
-also needs a port), headset with mic, water bottle.
+Running the full demo needs the arm and keys in `.env` (`ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`,
+`ELEVENLABS_AGENT_ID`; `just agent` creates the ElevenLabs agent from `skills.yaml`):
+
+```bash
+just mosaico-up                # local Mosaico (postgres + mosaicod) on localhost:6726
+just fetch-models
+just demo mock                 # everything real except the arm
+just demo                      # on the arm
+```
 
 ## Stack (pinned, see `pyproject.toml`)
 
 | piece | version | why |
 |---|---|---|
-| Python | 3.12 | lerobot 0.7 needs ≥3.12 |
-| lerobot | 0.7.0 `[feetech,dataset,training,viz]` | record / teleop / train / run policies |
-| mosaicolabs | git `main` @59bbbde (0.8.0) | `mosaico inject lerobot` exists only on main; PyPI 0.7.0 lacks it |
-| av | 15.x (uv override) | lerobot needs <16; the SDK asks ≥17 but only for video topics, which we skip |
-| mosaicod (local) | 0.8.0 built from source | ghcr has only 0.7, which SDK main can't talk to |
+| Python | 3.12 | lerobot 0.7 needs >= 3.12 |
+| lerobot | 0.7.0 | record, teleop, train, `lerobot-rollout` |
+| mosaicolabs | git `main` @59bbbde (0.8.0) | `mosaico inject lerobot` exists only on main |
+| av | 15.x (uv override) | lerobot needs < 16; the SDK asks >= 17 only for video topics, which are skipped |
+| mosaicod (local) | 0.8.0 built from source | `infra/compose.yml` |
 
-**At the event, the playground repo's own pins win.** If its SDK/daemon differ, use those for
-ingestion and keep ours only for tooling.
+SmolVLA training needs `lerobot[smolvla]==0.7.0`, which pins `transformers` below the version the
+brain uses, so it ran in a separate environment on the GPU server (`scripts/event_ops/gpu_server/train_vla.sh`).
 
-## Recipes (`just` lists them)
+## Recipes (`just` lists them all)
 
 | step | command |
 |---|---|
-| ports / cameras | `just find-port`, `just find-cameras` → write into `.env` |
-| calibrate | `just calibrate`, then `just check-calibration` (wide gaps, wrist_roll 0–4095) |
-| teleop check | `just teleop` |
-| record | `just record toys "Put the reindeer, the snowman and the tree in the box" 50 22 10` |
-| validate | `just validate data/claudeo_bisio_toys` |
-| ingest | `just ingest data/claudeo_bisio_toys claudeo_bisio_toys '{"operator":"gabriele"}'` |
-| our data in Mosaico | `uv run python tools/mosaico_summary.py` |
-| train locally | `just train data/claudeo_bisio_toys act_toys 30000` |
-| cloud box | `just push data/claudeo_bisio_toys`, `just pull act_toys` |
-| run policy | `just run-policy outputs/train/act_toys/checkpoints/last/pretrained_model toys "…"` |
+| ports, cameras | `just find-port`, `just find-cameras`, then write them into `.env` |
+| calibrate | `just calibrate`, `just check-calibration` |
+| record | `just record toys "Put the reindeer in the box" 50 22 10` |
+| validate, ingest | `just validate data/<name>`, `just ingest data/<name> <name>` |
+| train | `just train data/<name> act_<name> 30000` (locally), `just push` / `just pull` (cloud box) |
+| run a policy | `just run-policy <checkpoint> <task> "<sentence>"`, `just rollout-interactive ...` |
+| DAgger | `just dagger <checkpoint> <task> "<sentence>"` |
 | rehearsal | `just mosaico-up && just dryrun` |
 
-## Event-day runbook
+## Layout
 
-**Friday evening (setup only):** clone the playground, `cp .env.example .env` and fill in the
-addresses, then `cd laptop && just setup` locally and `cd cloud && just setup` on the server. Save
-the `.pem` and SSH config (below). Check that `ssh hackathon` and the Mosaico address work.
-
-```sshconfig
-Host hackathon
-    HostName <IP-ADDRESS>
-    User ubuntu
-    IdentityFile ~/.ssh/<your-key>.pem
-    IdentitiesOnly yes
-    ServerAliveInterval 60
-```
-`chmod 600 ~/.ssh/<your-key>.pem ~/.ssh/config`
-
-**Per task loop:**
-1. Fix the camera positions and **don't move them again** (the policy only sees the cameras).
-2. Run 3–5 warm-up episodes, then set `episode_s` a little above the real duration.
-3. Record about 50 episodes. **Vary object positions on purpose**, because the judges randomise the setup.
-4. `just validate` → fix or redo bad episodes → `just ingest` (prefix `claudeo_bisio_`, rich metadata).
-5. `just push` → train on the cloud (ACT, start with 20–30k steps), with a local GPU run as backup.
-6. `just pull` → `just run-policy` for 3 trials. Eval episodes are data too, so ingest them with `"eval": true`.
-
-**Rules that bite:**
-- Sequence names must be `{TEAM}_{SEQ}`. All teams can see all data, so put nothing private in metadata.
-- Record with `--dataset.video=false`, because Mosaico skips video features.
-- Data bonus: data must be recorded in the event window, have the required topics, no empty or short sequences, and **no near-duplicates**. `validate` checks all of this.
-- Any human touch, reset or teleop during a trial counts as an intervention. Starting the trial or talking to the robot doesn't.
-- No voice means 0 out of the 20 voice points.
-
-## Repo map
-
-- `scripts/`: `bootstrap.sh`, `doctor.sh`, `dryrun.sh`
-- `tools/`: `video_to_images.py`, `validate_dataset.py`, `mosaico_summary.py`, `check_calibration.py`
-- `infra/compose.yml`: local Mosaico (postgres + mosaicod) on `localhost:6726`
-- `docs/design.md`: policy, brain and voice plan. `docs/dryrun.md`: rehearsal results and lessons
+- `brain/`: voice agent tools, executor, runners, perception (Claude VLM and local detectors), GUI
+- `skills.yaml`: skill registry (task string, checkpoint, duration, camera check question)
+- `tools/`: dataset conversion, validation, Mosaico summary, calibration check, offline eval,
+  rollout variants (`rollout_full_tower.py`, `rollout_diffusion_blended.py`), `probes/`
+- `scripts/`: setup, doctor, demo, agent creation, evals, dataset builders;
+  `event_ops/` keeps the one-off scripts run on the laptop, the cloud box and the GPU server
+  during the event, verbatim (their paths are those machines')
+- `infra/compose.yml`: local Mosaico stack
+- `tests/`: pytest for the brain
+- `docs/`: [design](docs/design.md), [prep design](docs/prep_design.md),
+  [rehearsal](docs/prep_dryrun.md), [robot runs](docs/robot_runs.md),
+  [perception](docs/perception.md), [feasibility](docs/feasibility.md),
+  [datasets](docs/datasets.md), [Mosaico](docs/mosaico.md), [GUI review](docs/gui/review_fixes.md),
+  [decisions](DECISIONS.md), [open items at the end of the event](TODO.md)
