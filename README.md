@@ -25,7 +25,7 @@ What is here:
 
 ## Models and data
 
-Policies on Hugging Face (`just fetch-models` downloads the ones `skills.yaml` uses into `models/`):
+Policies on Hugging Face, private (`just fetch-models` downloads the ones `skills.yaml` uses into `models/`; it needs `hf auth login` with access to them):
 
 | skill | model |
 |---|---|
