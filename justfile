@@ -1,4 +1,4 @@
-# Mosaico hackathon prep: `just` lists recipes. Values come from .env (see .env.example).
+# phy-ed-v1-hackathon: `just` lists recipes. Values come from .env (see .env.example).
 set dotenv-load
 
 # MJPG: two uncompressed 640x480@30 streams on one USB 2.0 hub tear frames.
@@ -280,3 +280,84 @@ pegs_gen step="020000":
 
 pegs_gen_plain step="020000":
     just _rollout act_pegs_cube_all_ft {{step}} "Place the rectangle on the pegs" 0
+
+# --- brain: voice, perception, GUI, demo ----------------------------------------
+
+# download the demo policies from Hugging Face into models/ (the paths skills.yaml points at)
+fetch-models:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for m in act-pick-reindeer act-pick-snowman act-pick-santa act-cube-act1 act-cube-act2 act-cube-push act-pegs-cube; do
+        uv run hf download "beltra2002/phy-ed-v1-$m" --local-dir "models/$m"
+    done
+
+
+# unit tests (mocks only, no hardware or network)
+test:
+    uv run pytest -q
+
+# check that the arm ports in .env exist and each arm id has a calibration file
+arms:
+    uv run python scripts/check_hardware.py
+
+# create or update the ElevenLabs agent from skills.yaml, the tool specs and brain/agent_prompt.md
+agent:
+    uv run python scripts/create_agent.py
+
+# GUI only, fake camera and a looping mock plan (no keys, no Mosaico)
+gui-demo:
+    uv run python -m brain.dashboard --demo
+
+# text console, everything real except the arm: Claude perception, replayed demo scene, local Mosaico, GUI
+console-mock:
+    uv run python -m brain.console --runner mock --perception claude-api --frames scene --mosaico local
+
+# voice session, everything real except the arm (same backends as console-mock)
+voice-mock:
+    uv run python -m brain.voice --runner mock --perception claude-api --frames scene --mosaico local
+
+# voice on the real arm: live top camera, lerobot-rollout per skill (rollouts stay local, never in Mosaico)
+voice-robot:
+    HF_HUB_OFFLINE=1 HF_HUB_CACHE="${HF_HUB_CACHE:-$HOME/.cache/huggingface/hub_local}" uv run python -m brain.voice --runner rollout --perception claude-api --frames camera --mosaico local
+
+# print the lerobot-rollout command for each skill without moving the arm
+robot-dry-run:
+    uv run python -m brain.console --runner rollout --dry-run --perception mock --frames camera --dashboard-port 0
+
+# perception accuracy and latency on demo frames
+eval-perception *models="claude-haiku-5-5 claude-opus-5-5":
+    uv run python scripts/eval_perception.py --backend api --model {{models}}
+
+# rebuild the demo start-position map from Mosaico (after ingesting new demos)
+coverage skill="pick_place_reindeer":
+    uv run python scripts/build_coverage.py {{skill}}
+
+# THE DEMO: checks, Mosaico, GUI opened in the browser, voice session. mode = robot | mock
+demo mode="robot" *args:
+    bash scripts/demo.sh {{mode}} {{args}}
+
+# check the organisers' Mosaico through the cloud-box tunnel (read-only): sequence count and ours
+mosaico-event:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ss -ltn | grep -q ":16726 " || ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -fN -L "16726:${MOSAICO_TUNNEL_TARGET}" "${MOSAICO_TUNNEL}"
+    MOSAICO_HOST=localhost MOSAICO_PORT=16726 uv run python -c "from brain.mosaico_q import MosaicoQueries; r = MosaicoQueries().run('overview', None); print(r.get('summary') or r)"
+
+# ingest the cube demos into the Mosaico in .env (`just ingest-cubes local` for the rehearsal stack):
+# claudeo_bisio_cube_tower as stack_tower demos; with push_dir, also a COMPLETE copy of
+# claudeo_bisio_cube_tower_push as push_tower demos (skills.yaml picks its odd episodes). The
+# laptop copy lacks its even episodes, so it is never used. Each dataset is validated first.
+ingest-cubes target="env" push_dir="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "{{target}}" = local ]; then host=localhost; port=6726; else host="${MOSAICO_HOST:-localhost}"; port="${MOSAICO_PORT:-6726}"; fi
+    if [ "$port" = 16726 ]; then
+        ss -ltn | grep -q ":16726 " || ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -fN -L "16726:${MOSAICO_TUNNEL_TARGET}" "${MOSAICO_TUNNEL}"
+    fi
+    export MOSAICO_DAEMON_URL="$host:$port" MOSAICO_HOST="$host" MOSAICO_PORT="$port"
+    echo "ingesting claudeo_bisio_cube_tower (stack_tower) into $host:$port"
+    just ingest data/claudeo_bisio_cube_tower claudeo_bisio_cube_tower '{"skill": "stack_tower", "task": "cube_tower"}'
+    if [ -n "{{push_dir}}" ]; then
+        echo "ingesting {{push_dir}} (push_tower) into $host:$port"
+        just ingest "{{push_dir}}" claudeo_bisio_cube_tower_push '{"skill": "push_tower", "task": "cube_tower"}'
+    fi

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SO-101 claudeo_bisio</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1 class="brand"><strong>SO-101</strong><span>claudeo_bisio</span></h1>
+    <ul class="chain" id="chain" aria-label="Readiness">
+      <li id="chCamera"><i class="dot"></i><span>Camera</span></li>
+      <li id="chVoice"><i class="dot"></i><span>Voice</span></li>
+      <li id="chMosaico"><i class="dot"></i><span>Mosaico</span></li>
+    </ul>
+    <div class="actions">
+      <button class="btn-icon" id="themeBtn" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"></button>
+      <button class="btn-talk" id="talkBtn" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span id="talkLabel">Talk</span><kbd>Space</kbd>
+      </button>
+      <button class="btn-stop" id="stopBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></svg>
+        <span id="stopLabel">Stop</span><kbd>Esc</kbd>
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="stage" id="stage" aria-label="What the camera sees">
+      <div class="frame" id="frame">
+        <img id="stream" alt="Top camera, live" hidden>
+        <svg id="overlay" aria-hidden="true"></svg>
+        <div class="feas-chip" id="feasChip" hidden></div>
+        <div class="no-cam" id="noCam">No camera picture yet</div>
+      </div>
+
+      <div class="sheet activity" id="state" data-phase="idle">
+        <div class="state-row">
+          <i class="dot" id="stateDot"></i>
+          <span class="state-label" id="stateLabel" role="status">Idle</span>
+          <span class="left" id="leftText"></span>
+        </div>
+        <div class="state-sub" id="stateSub">Press Talk and say what to move</div>
+        <ol class="plan" id="plan"></ol>
+      </div>
+
+      <div class="sheet cam-cap" id="camCap"><span id="srcChip">No camera</span><span class="age" id="ageText"></span></div>
+
+      <div class="pill" id="pill" data-state="idle">
+        <span class="disc" id="pillDisc"></span>
+        <span class="pill-text" id="pillText">Press Talk or hold Space</span>
+        <span class="pill-meta" id="pillMeta"></span>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <div class="tabs" role="tablist" aria-label="Operator views">
+        <button role="tab" id="tabConv" aria-selected="true" aria-controls="panConv" type="button">Conversation</button>
+        <button role="tab" id="tabData" aria-selected="false" aria-controls="panData" type="button">Data<i class="newdot" id="dataDot" hidden></i></button>
+        <button role="tab" id="tabLog" aria-selected="false" aria-controls="panLog" type="button">Log</button>
+      </div>
+
+      <section class="panel conv" id="panConv" role="tabpanel" aria-labelledby="tabConv">
+        <div class="context" id="context" hidden>
+          <div class="ctx answer" id="answer" hidden></div>
+          <div class="ctx feas-note" id="feasNote" hidden></div>
+        </div>
+        <div class="feed" id="feed" role="log" aria-label="Conversation" tabindex="0"><p class="empty">Press Talk and say what to move.</p></div>
+        <form class="composer" id="composer" autocomplete="off">
+          <div class="composer-row">
+            <input id="sayInput" type="text" maxlength="500" placeholder="Type a message" aria-label="Type a message to the robot">
+            <button type="submit" id="sendBtn">Send</button>
+          </div>
+          <div class="composer-note" id="sayNote" role="status"></div>
+        </form>
+      </section>
+
+      <section class="panel data" id="panData" role="tabpanel" aria-labelledby="tabData" hidden>
+        <div class="data-head"><b>From Mosaico</b><span id="mqSkill"></span></div>
+        <div id="mqBody"><p class="empty">Nothing asked yet. Ask how hard a task is.</p></div>
+      </section>
+
+      <section class="panel logp" id="panLog" role="tabpanel" aria-labelledby="tabLog" hidden>
+        <div class="data-head"><b>Event log</b><span id="count">0 / 200</span></div>
+        <pre id="log" tabindex="0"></pre>
+      </section>
+    </aside>
+  </main>
+</div>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>

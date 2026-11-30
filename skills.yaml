@@ -1,0 +1,129 @@
+# One entry per skill the brain can run. The id is the enum the voice agent sees.
+# task: the exact --dataset.single_task string used when recording (language-conditioned
+#   policies are conditioned on it verbatim).
+# checkpoint: path (~ expanded, relative to this repo otherwise; `just fetch-models` downloads them into models/); null means not trained yet (the real runner refuses it).
+# dataset: Mosaico base name of the demos (sequences <dataset>_episode_NNNNNN).
+# duration_s: rollout length; ACT has no done signal, so a skill ends on this timeout. With
+#   Mosaico connected it is replaced at startup by the slowest demo + 10%; this value is the fallback.
+# check: yes means success. The top camera sees only the edge of the box, so checks ask
+#   whether the target left the table until the box is moved into view.
+# check_with_start: the check also sees the frame taken just before the skill started
+#   (for changes a single frame cannot show, like a tower moved 1 cm).
+# requires: skills that must not have failed earlier in the same plan; otherwise this one is skipped.
+# episodes: {first, last, step} of the dataset episodes that are this skill's demos (default: all).
+# mock_episode: episode the mock scene replays for this skill.
+# rollout_args: extra lerobot-rollout arguments. SmolVLA checkpoints need
+#   ['--rename_map={"observation.images.top": "observation.images.camera1", "observation.images.wrist": "observation.images.camera2"}']
+#   (lerobot checks camera names before the saved preprocessor would rename them).
+defaults:
+  retries: 1
+skills:
+  # Figurines: ACT, 30k steps. dataset is the set in the event Mosaico that holds each policy's _t3
+  # demos plus the later DAgger corrections, so demo counts include those corrections. Coverage
+  # maps are built from the _t3 originals (T7 SSD) under the same name.
+  pick_place_reindeer:
+    skill: pick_place
+    target: reindeer
+    task: "Pick up the reindeer and put it in the box"
+    checkpoint: models/act-pick-reindeer
+    dataset: claudeo_bisio_pick_reindeer_t3_dagger1
+    duration_s: 28
+    description: moves the reindeer into the box
+    aliases: [reindeer, deer, rudolph]
+    check: "Is the reindeer gone from the table?"
+  pick_place_snowman:
+    skill: pick_place
+    target: snowman
+    task: "Pick up the snowman and put it in the box"
+    # trained with foam pads on the gripper fingers: keep them on. A failed run dithers at the
+    # snowman, so it needs at least 30 s.
+    checkpoint: models/act-pick-snowman
+    dataset: claudeo_bisio_pick_snowman_t3_dagger2
+    duration_s: 30
+    description: moves the snowman into the box
+    aliases: [snowman]
+    check: "Is the snowman gone from the table?"
+  pick_place_santa:
+    skill: pick_place
+    target: santa
+    task: "Pick up santa and put it in the box"
+    checkpoint: models/act-pick-santa
+    dataset: claudeo_bisio_pick_santa_t3_dagger1
+    duration_s: 28
+    description: moves Santa into the box
+    aliases: [santa, santa claus, father christmas]
+    check: "Is Santa gone from the table?"
+  # Cube task: two stacking skills, each from the rest pose (claudeo_bisio_cube_act1/act2, split by
+  # grasped cube from claudeo_bisio_cube_alt), then the push. None of the three datasets is in
+  # Mosaico or on the laptop, so duration_s is used as is and there is no coverage map (no target).
+  stack_cube_1:
+    skill: stack
+    target: null
+    task: "Place the next cube on the tower"
+    checkpoint: models/act-cube-act1
+    dataset: claudeo_bisio_cube_act1
+    duration_s: 22
+    description: places the right cube on the centre cube (three cubes on their taped spots)
+    aliases: [first cube]
+    check: "Is one cube stacked on the centre cube?"
+  stack_cube_2:
+    skill: stack
+    target: null
+    task: "Place the next cube on the tower"
+    checkpoint: models/act-cube-act2
+    dataset: claudeo_bisio_cube_act2
+    duration_s: 25
+    description: places the left cube on top of the two-cube stack
+    aliases: [second cube, finish the tower]
+    check: "Is there a standing tower of three cubes?"
+    requires: [stack_cube_1]
+  push_tower:
+    skill: push
+    target: null
+    task: "Push the cube tower forward 1 cm"
+    # temporal ensembling is set in this checkpoint's config; it aims by the tower's appearance,
+    # so the tower must stand where the demos had it
+    # _gripfix: same weights and config; only the gripper's observation.state std in the
+    # preprocessor is 1000 instead of 0.0146. The push demos never moved the gripper, so a real
+    # gripper value (3.9 after stack_cube_2) normalised to ~166 sigma and flung the arm.
+    checkpoint: models/act-cube-push
+    # demos in Mosaico: claudeo_bisio_cube_push_v2 (the policy's trim_hold set is a trimmed copy, box only)
+    dataset: claudeo_bisio_cube_push_v2
+    duration_s: 10
+    description: pushes the built cube tower forward 1 cm
+    aliases: [push, push the tower]
+    check: "Compared with the first image (before the push), is the tower still standing and further forward, away from the robot arm?"
+    check_with_start: true
+    requires: [stack_cube_2]
+  # Pegs task: ACT from scratch on claudeo_bisio_pegs_cube (40 eps, single movement, small
+  # variation), trained on the cloud box (resumed to 40k there).
+  # A wooden board along the bottom of the view holds shapes on pegs; the yellow rectangle with two
+  # holes starts loose on the table. duration_s: slowest of the 40 local demos (22.8 s) + 10%.
+  place_rectangle_pegs:
+    skill: place
+    target: rectangle
+    task: "Place the rectangle on the pegs"
+    # act_pegs_cube 40k, plain ACT (chunk 100, no temporal ensembling)
+    checkpoint: models/act-pegs-cube
+    dataset: claudeo_bisio_pegs_cube
+    duration_s: 26
+    description: places the loose yellow rectangle onto its two pegs on the board
+    aliases: [pegs, peg in hole, rectangle]
+    check: "Is the yellow rectangle seated on its two pegs on the wooden board, with no loose rectangle left on the table?"
+    mock_episode: 13
+
+# A task is what the operator means by "do the task": an ordered plan of skills. look() reports
+# which task the table shows and what is already done, and the agent runs only the steps left.
+tasks:
+  cube_tower:
+    description: three cubes on the table to stack into one tower, then push the tower forward 1 cm
+    steps: [stack_cube_1, stack_cube_2, push_tower]
+    aliases: [cube task, cubes, tower task]
+  toy_packing:
+    description: packing a Christmas gift, the figurines (reindeer, snowman, Santa) go into the gift box
+    steps: [pick_place_reindeer, pick_place_snowman, pick_place_santa]
+    aliases: [toy task, figurines, packing]
+  pegs:
+    description: a wooden peg board with coloured shapes on pegs and a loose yellow rectangle with two holes, to put on its two pegs
+    steps: [place_rectangle_pegs]
+    aliases: [pegs task, peg task, peg in hole, shapes]

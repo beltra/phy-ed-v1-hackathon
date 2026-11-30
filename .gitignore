@@ -3,8 +3,11 @@ __pycache__/
 .env
 *.pem
 data/
-outputs/
 datasets/
+outputs/
+models/
+logs/
 wandb/
 .DS_Store
 *.log
+.pytest_cache/
