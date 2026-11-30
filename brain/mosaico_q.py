@@ -180,16 +180,46 @@ class MosaicoQueries:
             self._records[name] = info
         return info
 
-    def _demos(self, skill: Skill) -> list[SequenceInfo]:
-        infos = []
+    def _demo_names(self, skill: Skill) -> list[str]:
+        """Demo sequence names from the name listing alone (one call): eval runs are named
+        <team>_eval_..., so they never match a demo dataset's base name."""
+        out = []
         for name in self._all_names():
             m = EPISODE_RE.match(name)
-            if not m or m.group("base") != skill.dataset or not skill.uses_episode(int(m.group("idx"))):
-                continue
+            if m and m.group("base") == skill.dataset and skill.uses_episode(int(m.group("idx"))):
+                out.append(name)
+        return sorted(out)
+
+    # Reading one sequence's metadata through the event tunnel takes about 1 s, so a query reads at
+    # most this many uncached demos and answers from the rest of the cache; warm_records() fills
+    # the cache in the background after startup.
+    MAX_UNCACHED_READS = 5
+
+    def _demos(self, skill: Skill) -> list[SequenceInfo]:
+        infos = []
+        reads = 0
+        for name in self._demo_names(skill):
+            if name not in self._records:
+                if reads >= self.MAX_UNCACHED_READS:
+                    continue
+                reads += 1
             info = self._record(name)
             if info is not None and not info.is_eval:
                 infos.append(info)
         return sorted(infos, key=lambda i: i.name)
+
+    def warm_records(self, skills: list[Skill]) -> None:
+        """Read every demo's metadata, one sequence per lock hold, so queries interleave."""
+        for skill in skills:
+            try:
+                with self._lock:
+                    names = self._demo_names(skill)
+                for name in names:
+                    with self._lock:
+                        self._record(name)
+                    time.sleep(0.05)  # threading.Lock is not fair: let a waiting query take it
+            except Exception:
+                continue
 
     def _evals(self, skill_id: str) -> list[SequenceInfo]:
         infos = []
@@ -234,6 +264,21 @@ class MosaicoQueries:
     # -- queries ---------------------------------------------------------------
 
     def _overview(self, skill: Skill | None) -> dict[str, Any]:
+        # Counts from the name listing only: reading every sequence's metadata through the event
+        # tunnel takes minutes with hundreds of sequences.
+        counts: dict[str, int] = {}
+        evals = 0
+        for name in self._all_names():
+            if name.startswith(self.team + "_eval_"):
+                evals += 1
+                continue
+            m = EPISODE_RE.match(name)
+            base = m.group("base") if m else name
+            counts[base] = counts.get(base, 0) + 1
+        rows = [{"dataset": base, "demos": n} for base, n in sorted(counts.items())]
+        return {"datasets": rows, "total_demos": sum(counts.values()), "eval_runs": evals}
+
+    def _overview_with_minutes(self, skill: Skill | None) -> dict[str, Any]:
         groups: dict[str, list[SequenceInfo]] = {}
         evals = 0
         for name in self._all_names():
@@ -261,7 +306,7 @@ class MosaicoQueries:
         }
 
     def _demo_count(self, skill: Skill) -> dict[str, Any]:
-        demos = self._demos(skill)
+        demos = self._demo_names(skill)
         return {"dataset": skill.dataset, "demo_count": len(demos), "summary": f"{len(demos)} demos for {skill.id}"}
 
     def _typical_duration(self, skill: Skill) -> dict[str, Any]:
@@ -269,9 +314,11 @@ class MosaicoQueries:
         if not demos:
             return {"dataset": skill.dataset, "demo_count": 0, "summary": f"no demos for {skill.id}"}
         spread = _spread([d.duration_s for d in demos])
+        total = len(self._demo_names(skill))
         return {
             "dataset": skill.dataset,
             "demo_count": len(demos),
+            **({"demos_in_mosaico": total} if total != len(demos) else {}),
             **spread,
             "summary": f"demos of {skill.id} take a median {spread['median_s']} s "
             f"(range {spread['min_s']} to {spread['max_s']} s, {len(demos)} demos)",

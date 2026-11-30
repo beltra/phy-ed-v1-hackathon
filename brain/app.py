@@ -46,7 +46,11 @@ def add_backend_args(ap: argparse.ArgumentParser) -> None:
     g.add_argument("--durations-from-mosaico", action=argparse.BooleanOptionalAction, default=True,
                    help="set each skill's rollout length from its slowest demo in Mosaico (+10%%)")
     g.add_argument("--ingest-rollouts", action="store_true",
-                   help="ingest each recorded rollout into Mosaico with its checked outcome")
+                   help="ingest each recorded rollout into Mosaico with its checked outcome; off for the event: eval runs must not go into the shared Mosaico")
+    g.add_argument("--stop-at-home", action=argparse.BooleanOptionalAction, default=True,
+                   help="end a real rollout once the arm is back at its start pose after the task")
+    g.add_argument("--prewarm", action=argparse.BooleanOptionalAction, default=True,
+                   help="keep the next lerobot-rollout process imported in advance (saves 5-8 s per skill)")
     g.add_argument("--feasibility", action=argparse.BooleanOptionalAction, default=None,
                    help="feasibility check from demo coverage (default: on unless perception is mock)")
     g.add_argument("--dashboard-port", type=int, default=8765, help="0 disables the dashboard")
@@ -121,6 +125,8 @@ def build_brain(args: argparse.Namespace) -> Brain:
         runner = RolloutRunner(
             dry_run=args.dry_run,
             camera_hub=camera_hub,
+            stop_at_home=args.stop_at_home,
+            prewarm=args.prewarm,
             callback=lambda kind, data: bus.publish(f"runner_{kind}", **data),
         )
     else:
@@ -140,10 +146,12 @@ def build_brain(args: argparse.Namespace) -> Brain:
         from brain.mosaico_q import MosaicoQueries
 
         mosaico = MosaicoQueries()
-        # Warm the metadata cache: a cold overview takes about 1.4 s on the local stack.
-        warm = mosaico.run("overview", None)
-        if not warm.get("ok"):
-            print(f"mosaico warm-up failed: {warm}")
+        # Counts and the overview need only the name listing (one call); fetch it now.
+        def _warm() -> None:
+            mosaico.run("overview", None)
+            mosaico.warm_records(list(skills.values()))  # demo lengths, for duration and difficulty
+
+        threading.Thread(target=_warm, name="mosaico-warm", daemon=True).start()
         if args.durations_from_mosaico:
             # skills is shared by the runner, executor, mock scene and Brain, so update it in place.
             report = with_demo_durations(skills, mosaico)

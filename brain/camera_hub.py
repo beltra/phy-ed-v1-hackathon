@@ -7,6 +7,7 @@ and relays the frames the rollout publishes on its Foxglove WebSocket server ins
 the camera.
 
 latest() returns (jpeg, timestamp, source) with source "camera", "rollout" or "none".
+latest_state() returns the rollout's last joint positions (/observation/state), or None.
 During a handover the last frame is kept with its original timestamp and source, so a
 viewer sees a frozen frame rather than a blank one and can judge staleness from the time.
 """
@@ -37,6 +38,8 @@ _MESSAGE_HEADER = struct.Struct("<BIQ")
 # foxglove.CompressedImage protobuf fields: 1 timestamp, 2 data, 3 format, 4 frame_id.
 _FIELD_DATA = 2
 _FIELD_FORMAT = 3
+
+STATE_TOPIC = "/observation/state"
 
 FRESH_S = 0.5
 GRAB_WAIT_S = 2.0
@@ -122,6 +125,7 @@ class CameraHub:
         self._relay_thread: threading.Thread | None = None
         self._ws = None
         self._ws_lock = threading.Lock()
+        self._state: tuple[list[float], float, int] | None = None
 
     # Frame store
 
@@ -132,6 +136,11 @@ class CameraHub:
             self._source = source if jpeg is not None else "none"
             self._seq += 1
             self._cond.notify_all()
+
+    def latest_state(self) -> tuple[list[float], float, int] | None:
+        """(joint positions, time.monotonic() of arrival, sequence number) from the running rollout."""
+        with self._cond:
+            return self._state
 
     def latest(self) -> tuple[bytes | None, float, str]:
         with self._cond:
@@ -164,6 +173,8 @@ class CameraHub:
 
     def release_for_rollout(self) -> None:
         """Releases the camera (blocks until it is closed) and relays the rollout's frames."""
+        with self._cond:
+            self._state = None
         self._stop_capture()
         self._start_relay()
 
@@ -268,8 +279,9 @@ class CameraHub:
             self._relay_stop.wait(RECONNECT_INTERVAL_S)
 
     def _relay_session(self, ws) -> None:
-        subscription_id = 0
-        subscribed_channel: int | None = None
+        # One subscription for the image topic and one for the joint positions.
+        wanted = {self.topic: 1, STATE_TOPIC: 2}
+        channels: dict[int, int] = {}  # channel id -> subscription id
         while not self._relay_stop.is_set():
             try:
                 message = ws.recv(timeout=0.5)
@@ -277,24 +289,36 @@ class CameraHub:
                 continue
             if isinstance(message, str):
                 msg = json.loads(message)
-                if msg.get("op") == "advertise" and subscribed_channel is None:
+                if msg.get("op") == "advertise":
+                    subs = []
                     for channel in msg.get("channels", []):
-                        if channel.get("topic") == self.topic:
-                            subscribed_channel = channel["id"]
-                            subscription_id += 1
-                            ws.send(json.dumps({
-                                "op": "subscribe",
-                                "subscriptions": [{"id": subscription_id, "channelId": subscribed_channel}],
-                            }))
-                            break
-                elif msg.get("op") == "unadvertise" and subscribed_channel in msg.get("channelIds", []):
-                    subscribed_channel = None
+                        sub = wanted.get(channel.get("topic"))
+                        if sub is not None and sub not in channels.values():
+                            channels[channel["id"]] = sub
+                            subs.append({"id": sub, "channelId": channel["id"]})
+                    if subs:
+                        ws.send(json.dumps({"op": "subscribe", "subscriptions": subs}))
+                elif msg.get("op") == "unadvertise":
+                    for cid in msg.get("channelIds", []):
+                        channels.pop(cid, None)
                 continue
             if len(message) < _MESSAGE_HEADER.size or message[0] != _OP_MESSAGE_DATA:
                 continue
             _, sub_id, _ = _MESSAGE_HEADER.unpack_from(message)
-            if sub_id != subscription_id:
-                continue
-            data, fmt = decode_compressed_image(message[_MESSAGE_HEADER.size :])
-            if data and fmt.lower() in ("jpeg", "jpg"):
-                self._publish(data, "rollout")
+            payload = message[_MESSAGE_HEADER.size :]
+            if sub_id == wanted[self.topic]:
+                data, fmt = decode_compressed_image(payload)
+                if data and fmt.lower() in ("jpeg", "jpg"):
+                    self._publish(data, "rollout")
+            elif sub_id == wanted[STATE_TOPIC]:
+                self._publish_state(payload)
+
+    def _publish_state(self, payload: bytes) -> None:
+        try:
+            scalars = json.loads(payload)["scalars"]
+            values = [float(s["value"]) for s in scalars]
+        except (ValueError, KeyError, TypeError):
+            return
+        with self._cond:
+            seq = self._state[2] + 1 if self._state else 1
+            self._state = (values, time.monotonic(), seq)

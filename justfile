@@ -32,9 +32,9 @@ console-mock:
 voice-mock:
     uv run python -m brain.voice --runner mock --perception claude-api --frames scene --mosaico local
 
-# voice on the real arm: live top camera, lerobot-rollout per skill, outcomes ingested to Mosaico
+# voice on the real arm: live top camera, lerobot-rollout per skill (rollouts stay local, never in Mosaico)
 voice-robot:
-    uv run python -m brain.voice --runner rollout --perception claude-api --frames camera --mosaico local --ingest-rollouts
+    HF_HUB_OFFLINE=1 HF_HUB_CACHE="${HF_HUB_CACHE:-$HOME/.cache/huggingface/hub_local}" uv run python -m brain.voice --runner rollout --perception claude-api --frames camera --mosaico local
 
 # print the lerobot-rollout command for each skill without moving the arm
 robot-dry-run:

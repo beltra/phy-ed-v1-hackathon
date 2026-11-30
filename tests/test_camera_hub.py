@@ -192,3 +192,38 @@ def test_stop_releases_everything(hub_factory):
     probe = FakeCapture()
     assert probe.isOpened()
     probe.release()
+
+
+def test_relays_joint_positions_from_the_rollout(hub_factory):
+    # Same channel, schema and message shape as lerobot's foxglove backend (_log_foxglove_scalars).
+    from lerobot.utils.foxglove_visualization import _SCALARS_SCHEMA
+
+    port = free_port()
+    hub = hub_factory(foxglove_port=port)
+    hub.start()
+    hub.release_for_rollout()
+    fake = FakeRollout(_jpeg(30), port)
+    state = foxglove.Channel("/observation/state", schema=_SCALARS_SCHEMA, message_encoding="json",
+                             context=fake.context)
+    stop = threading.Event()
+
+    def publish():
+        while not stop.is_set():
+            state.log({"scalars": [{"label": f"j{i}.pos", "value": float(i)} for i in range(6)]})
+            stop.wait(0.03)
+
+    thread = threading.Thread(target=publish, daemon=True)
+    thread.start()
+    try:
+        assert wait_for(lambda: hub.latest_state() is not None)
+        values, _, seq = hub.latest_state()
+        assert values == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+        assert wait_for(lambda: hub.latest_state()[2] > seq)
+        assert wait_for(lambda: hub.latest()[2] == "rollout")  # images still relayed
+    finally:
+        stop.set()
+        thread.join()
+        fake.close()
+    hub.resume_after_rollout()
+    hub.release_for_rollout()
+    assert hub.latest_state() is None  # cleared for the next rollout

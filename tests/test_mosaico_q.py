@@ -77,7 +77,7 @@ def test_other_skill_has_no_demos():
 def test_overview_separates_demos_from_evals():
     q, _ = make([10, 20], [(True, "c1", "2026-11-27T10:00:00+01:00", 1)])
     out = q.run("overview", None)
-    assert out["datasets"] == [{"dataset": REINDEER.dataset, "demos": 2, "total_minutes": 0.5}]
+    assert out["datasets"] == [{"dataset": REINDEER.dataset, "demos": 2}]
     assert out["eval_runs"] == 1
 
 
@@ -123,9 +123,10 @@ def test_unknown_query_and_missing_skill():
 def test_cache_avoids_repeat_rpcs_and_ttl_expires():
     now = [0.0]
     q, client = make([10, 12], clock=lambda: now[0])
-    q.run("demo_count", REINDEER)
+    q.run("typical_duration", REINDEER)
     calls = (client.list_calls, client.handler_calls)
     q.run("typical_duration", REINDEER)
+    q.run("demo_count", REINDEER)  # from the name listing only
     assert (client.list_calls, client.handler_calls) == calls
     now[0] = 100.0
     q.run("demo_count", REINDEER)

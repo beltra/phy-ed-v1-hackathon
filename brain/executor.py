@@ -106,6 +106,7 @@ class PlanExecutor:
 
     def stop(self, reason: str = "operator") -> dict[str, Any]:
         was_busy = self.busy
+        self._stop_reason = reason
         self._cancel.set()
         self._unpaused.set()
         if was_busy and self._thread is not None:
@@ -161,7 +162,7 @@ class PlanExecutor:
         while True:
             self._wait_boundary()
             if self._cancel.is_set():
-                self.bus.publish("plan_stopped", remaining=list(self._state.queue))
+                self.bus.publish("plan_stopped", remaining=list(self._state.queue), by=getattr(self, "_stop_reason", "operator"))
                 return
             step_id = self._next_step()
             if step_id is None:
@@ -175,7 +176,7 @@ class PlanExecutor:
                 self.bus.publish("step_skipped", skill=skill.id, reason=f"{', '.join(failed_needs)} failed earlier in this plan")
                 continue
             if not self._run_step(skill):
-                self.bus.publish("plan_stopped", remaining=list(self._state.queue))
+                self.bus.publish("plan_stopped", remaining=list(self._state.queue), by=getattr(self, "_stop_reason", "operator"))
                 return
         self.bus.publish(
             "plan_done", done=list(self._state.done), failed=list(self._state.failed), skipped=list(self._state.skipped)

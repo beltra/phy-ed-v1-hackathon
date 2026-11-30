@@ -34,6 +34,10 @@ from brain.tools import Brain
 SAMPLE_RATE = 16000
 MIC_BLOCK_FRAMES = 1600  # 100 ms at 16 kHz; short blocks keep push-to-talk release responsive
 CONTEXT_MIN_INTERVAL_S = 2.0
+# Spoken events come in bursts (check_passed and the next step_started in the same millisecond).
+# Each user message gets its own reply, so a burst sent one by one makes the agent say the same
+# thing two or three times; events this close together go out as one message instead.
+COALESCE_S = 0.8
 BRIDGE_IGNORED_KINDS = {
     "tool_call", "tool_result", "user_said", "agent_said", "voice_state", "mic_level", "voice_session",
     "step_starting",
@@ -62,32 +66,51 @@ def register_tools(client_tools: Any, brain: Brain) -> None:
 class EventBridge:
     """Forward bus events into the conversation, queueing while it is not connected.
 
-    Spoken events become user messages (the agent replies); other events become silent
-    contextual updates, rate limited. The conversation raises RuntimeError from its send
-    methods until the websocket is up, which is how "not connected" is detected.
+    Spoken events become user messages (the agent replies), joined into one message when they
+    arrive within coalesce_s of each other. A stop the agent asked for is not echoed back (it
+    already said so). Other events are not forwarded: they add tokens to every later LLM call,
+    and the agent gets progress from the status tool when asked. The conversation
+    raises RuntimeError from its send methods until the websocket is up, which is how "not
+    connected" is detected.
     """
 
-    def __init__(self, *, max_queued: int = 50, context_min_interval_s: float = CONTEXT_MIN_INTERVAL_S) -> None:
+    def __init__(self, *, max_queued: int = 50, context_min_interval_s: float = CONTEXT_MIN_INTERVAL_S,
+                 coalesce_s: float = COALESCE_S) -> None:
         self.conversation: Any = None
         self._pending: deque[tuple[str, str]] = deque(maxlen=max_queued)
         self._lock = threading.Lock()
         self._context_min_interval_s = context_min_interval_s
         self._last_context = 0.0
+        self._coalesce_s = coalesce_s
+        self._burst: list[str] = []
+        self._burst_lock = threading.Lock()
+        self._burst_timer: threading.Timer | None = None
 
     def attach(self, conversation: Any) -> None:
         self.conversation = conversation
 
     def on_event(self, event: Event) -> None:
-        if event.kind in BRIDGE_IGNORED_KINDS:
+        if event.kind in BRIDGE_IGNORED_KINDS or event.kind.startswith("runner_"):
             return
-        if event.speak:
+        if event.kind == "plan_stopped" and event.data.get("by") == "voice":
+            return
+        if not event.speak:
+            return
+        if self._coalesce_s <= 0:
             self._send("message", event.text())
-        else:
-            now = time.monotonic()
-            if now - self._last_context < self._context_min_interval_s:
-                return
-            self._last_context = now
-            self._send("context", event.text())
+            return
+        with self._burst_lock:
+            self._burst.append(event.text())
+            if self._burst_timer is None:
+                self._burst_timer = threading.Timer(self._coalesce_s, self._send_burst)
+                self._burst_timer.daemon = True
+                self._burst_timer.start()
+
+    def _send_burst(self) -> None:
+        with self._burst_lock:
+            texts, self._burst, self._burst_timer = self._burst, [], None
+        if texts:
+            self._send("message", "\n".join(texts))
 
     def flush(self) -> None:
         self._send(None, None)

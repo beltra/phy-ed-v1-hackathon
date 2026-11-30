@@ -161,3 +161,115 @@ def test_display_flags(tmp_path):
     ):
         assert flag in argv
     assert "--display_data=false" not in argv
+
+
+class StateHub(RecordingHub):
+    """Joint positions over time: at rest, away doing the task, then back at rest."""
+
+    def __init__(self, calls, away_s=0.3, back_s=0.6):
+        super().__init__(calls)
+        self.t0 = None
+        self.seq = 0
+        self.away_s, self.back_s = away_s, back_s
+
+    def latest_state(self):
+        now = time.monotonic()
+        if self.t0 is None:
+            self.t0 = now
+        t = now - self.t0
+        pose = [0.0] * 6 if t < self.away_s or t > self.back_s else [90.0, 60.0, 0.0, 0.0, 0.0, 30.0]
+        self.seq += 1
+        return pose, now, self.seq
+
+
+def test_stops_early_when_back_home(tmp_path, monkeypatch):
+    import brain.runner_rollout as rr
+    from brain.home_watch import HomeWatch
+
+    monkeypatch.setattr(rr, "HomeWatch", lambda: HomeWatch(hold_s=0.2, min_elapsed_s=0.3))
+    calls = []
+    runner = make_runner(tmp_path, calls, camera_hub=StateHub(calls))
+    t0 = time.monotonic()
+    res = runner.run(make_skill(tmp_path, duration=10.0), threading.Event())
+    assert res.ok, res.error
+    assert "home_reached" in calls and time.monotonic() - t0 < 5.0
+    assert res.dataset_root is not None
+
+
+def test_no_early_stop_when_disabled(tmp_path, monkeypatch):
+    import brain.runner_rollout as rr
+    from brain.home_watch import HomeWatch
+
+    monkeypatch.setattr(rr, "HomeWatch", lambda: HomeWatch(hold_s=0.2, min_elapsed_s=0.3))
+    calls = []
+    runner = make_runner(tmp_path, calls, camera_hub=StateHub(calls), stop_at_home=False)
+    res = runner.run(make_skill(tmp_path, duration=1.5), threading.Event())
+    assert res.ok, res.error
+    assert "home_reached" not in calls
+
+
+def test_skill_rollout_args_are_appended(tmp_path):
+    from dataclasses import replace
+
+    rename = '--rename_map={"observation.images.top": "observation.images.camera1"}'
+    skill = replace(make_skill(tmp_path), rollout_args=(rename,))
+    argv, _ = make_runner(tmp_path).build_command(skill, "stamp")
+    assert argv[-1] == rename
+
+
+def test_warm_start_reuses_a_preimported_process(tmp_path):
+    fake = tmp_path / "fake-rollout"
+    fake.write_text(FAKE)
+    entry = tmp_path / "fake_entry.py"
+    entry.write_text(f"import runpy\ndef main():\n    runpy.run_path({str(fake)!r}, run_name='__main__')\n")
+    calls = []
+    runner = make_runner(tmp_path, calls, prewarm=True, zygote_target=f"{entry}:main",
+                         zygote_python=sys.executable)
+    try:
+        assert runner._zygote_ready.wait(10)
+        first = runner._zygote.pid
+        res = runner.run(make_skill(tmp_path), threading.Event())
+        assert res.ok, res.error
+        assert res.dataset_root is not None
+        log = sorted((tmp_path / "logs").glob("rollout_*.log"))[-1].read_text()
+        assert "Rollout finished" in log
+        # A fresh warm process is waiting for the next skill.
+        assert runner._zygote is not None and runner._zygote.pid != first
+        assert runner._zygote_ready.wait(10)
+        res = runner.run(make_skill(tmp_path), threading.Event())
+        assert res.ok, res.error
+    finally:
+        runner.close()
+
+
+def test_warm_process_is_stopped_like_a_normal_one(tmp_path):
+    fake = tmp_path / "fake-rollout"
+    fake.write_text(FAKE)
+    entry = tmp_path / "fake_entry.py"
+    entry.write_text(f"import runpy\ndef main():\n    runpy.run_path({str(fake)!r}, run_name='__main__')\n")
+    runner = make_runner(tmp_path, [], prewarm=True, zygote_target=f"{entry}:main", zygote_python=sys.executable)
+    try:
+        assert runner._zygote_ready.wait(10)
+        cancel = threading.Event()
+        threading.Timer(0.5, cancel.set).start()
+        res = runner.run(make_skill(tmp_path, duration=10.0), cancel)
+        assert res.cancelled and res.dataset_root is not None  # SIGINT reached lerobot's handler
+    finally:
+        runner.close()
+
+
+def test_old_recordings_are_pruned(tmp_path):
+    import os
+
+    data = tmp_path / "data"
+    for i in range(5):
+        d = data / f"pick_place_reindeer_2026112{i}_100000"
+        (d / "meta").mkdir(parents=True)
+        os.utime(d, (1000 + i, 1000 + i))
+    (data / "notes").mkdir()  # not a rollout recording: left alone
+    runner = make_runner(tmp_path, keep_rollouts=3)
+    res = runner.run(make_skill(tmp_path), threading.Event())
+    assert res.ok, res.error
+    left = sorted(p.name for p in data.iterdir())
+    assert "notes" in left and len(left) == 4
+    assert Path(res.dataset_root).name in left

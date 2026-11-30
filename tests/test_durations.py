@@ -23,12 +23,22 @@ def test_skills_with_demos_take_mosaico_durations_others_keep_yaml():
     skills = load_registry()
     yaml_santa = skills["pick_place_santa"].duration_s
     report = with_demo_durations(skills, FakeMosaico({
-        "pick_place_reindeer": {"demo_count": 32, "max_s": 20.87, "median_s": 15.0},
+        "pick_place_reindeer": {"demo_count": 32, "max_s": 30.0, "median_s": 15.0},
         "pick_place_snowman": RuntimeError("unreachable"),
     }))
-    assert skills["pick_place_reindeer"].duration_s == 23.0
+    assert skills["pick_place_reindeer"].duration_s == 33.0
     assert skills["pick_place_reindeer"].duration_source == "mosaico"
     assert skills["pick_place_santa"].duration_s == yaml_santa
     assert skills["pick_place_santa"].duration_source == "skills.yaml"
     assert report["pick_place_snowman"]["source"] == "skills.yaml"
     assert "unreachable" in report["pick_place_snowman"]["reason"]
+
+
+def test_skills_yaml_duration_is_a_floor():
+    skills = load_registry()
+    floor = skills["pick_place_snowman"].duration_s
+    report = with_demo_durations(skills, FakeMosaico({
+        "pick_place_snowman": {"demo_count": 79, "max_s": 10.0, "median_s": 8.0},
+    }))
+    assert skills["pick_place_snowman"].duration_s == floor
+    assert report["pick_place_snowman"]["source"] == "skills.yaml (above mosaico)"

@@ -85,33 +85,53 @@ def test_write_agent_id_replaces_only_that_line(tmp_path):
 
 
 def test_bridge_sends_speak_events_as_user_messages():
-    bridge, conv = EventBridge(), FakeConversation()
+    bridge, conv = EventBridge(coalesce_s=0), FakeConversation()
     bridge.attach(conv)
-    bridge.on_event(Event("step_started", {"skill": "pick_place_reindeer"}))
-    assert conv.messages == ["[robot event] step_started: skill=pick_place_reindeer"]
+    bridge.on_event(Event("check_passed", {"skill": "pick_place_reindeer"}))
+    assert conv.messages == ["[robot event] check_passed: skill=pick_place_reindeer"]
     bridge.on_event(Event("tool_call", {"tool": "status"}))
     bridge.on_event(Event("agent_said", {"text": "hi"}))
     assert conv.messages and not conv.updates
 
 
 def test_bridge_queues_until_connected_and_keeps_order():
-    bridge, conv = EventBridge(), FakeConversation(connected=False)
-    bridge.on_event(Event("plan_started", {"steps": ["a"]}))  # no conversation yet
+    bridge, conv = EventBridge(coalesce_s=0), FakeConversation(connected=False)
+    bridge.on_event(Event("check_failed", {"skill": "a"}))  # no conversation yet
     bridge.attach(conv)
     bridge.on_event(Event("plan_done", {}))
     assert bridge.pending_count == 2 and not conv.messages
     conv.connected = True
     bridge.flush()
-    assert conv.messages == ["[robot event] plan_started: steps=['a']", "[robot event] plan_done"]
+    assert conv.messages == ["[robot event] check_failed: skill=a", "[robot event] plan_done"]
     assert bridge.pending_count == 0
 
 
-def test_bridge_throttles_contextual_updates():
-    bridge, conv = EventBridge(context_min_interval_s=60), FakeConversation()
+def test_bridge_forwards_only_outcomes_and_not_the_agents_own_stop():
+    bridge, conv = EventBridge(coalesce_s=0), FakeConversation()
     bridge.attach(conv)
-    bridge.on_event(Event("camera_note", {"n": 1}))
-    bridge.on_event(Event("camera_note", {"n": 2}))
-    assert len(conv.updates) == 1 and not conv.messages
+    for kind in ("plan_started", "step_started", "retrying", "paused", "camera_note"):
+        bridge.on_event(Event(kind, {}))
+    bridge.on_event(Event("plan_stopped", {"by": "voice"}))
+    assert conv.messages == [] and conv.updates == []
+    bridge.on_event(Event("plan_stopped", {"by": "gui"}))
+    assert conv.messages == ["[robot event] plan_stopped: by=gui"]
+
+
+def test_bridge_joins_a_burst_of_events_into_one_message():
+    import time
+
+    bridge, conv = EventBridge(coalesce_s=0.1), FakeConversation()
+    bridge.attach(conv)
+    bridge.on_event(Event("check_passed", {"skill": "stack_cube_1"}))
+    bridge.on_event(Event("runner_camera_released", {}))  # never forwarded
+    bridge.on_event(Event("step_started", {"skill": "stack_cube_2"}))  # not narrated
+    bridge.on_event(Event("check_failed", {"skill": "stack_cube_2"}))
+    assert conv.messages == []
+    time.sleep(0.3)
+    assert conv.messages == [
+        "[robot event] check_passed: skill=stack_cube_1\n[robot event] check_failed: skill=stack_cube_2"
+    ]
+    assert not conv.updates
 
 
 class FakeClientTools:

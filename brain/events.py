@@ -14,18 +14,16 @@ from typing import Any, Callable
 
 from brain.registry import REPO_ROOT
 
+# Only outcomes: every spoken event costs one LLM reply in the voice agent. Starts, retries,
+# pauses and replacements are either asked for by the agent itself or follow from an outcome
+# (a failed check is always followed by its retry), so they stay off this list.
 SPOKEN_KINDS = {
-    "plan_started",
-    "step_started",
     "check_passed",
     "check_failed",
-    "retrying",
     "step_failed",
+    "step_skipped",
     "plan_done",
     "plan_stopped",
-    "paused",
-    "resumed",
-    "step_replaced",
 }
 
 

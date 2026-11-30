@@ -14,9 +14,6 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   Startup, stop-returns-home and Foxglove cost are measured (`docs/robot_runs.md`, 2026-11-28).
   **Done when:** the remaining blank rows in `docs/robot_runs.md` are filled.
   -> `brain/runner_rollout.py`, `brain/camera_hub.py`
-- [ ] Rollout outcome ingest on a real rollout dataset (validated, then injected with success). [HW]
-  **Done when:** a real rollout appears in Mosaico and `success_rate` counts it.
-  -> `brain/app.py` `_ingest_outcomes`, `brain/mosaico_q.py` `ingest_rollout`
 - [ ] PoC run on the arm with the reindeer checkpoint (`just demo`). [HW]
   **Done when:** the full script runs end to end and `docs/robot_runs.md` records it.
 - [ ] GUI: voice pill states (listening / thinking / speaking) untested with a real mic; chip placement at the extreme top/bottom edge not seen.
@@ -27,6 +24,15 @@ human touch. Everything except the arm is tested on mocks (`just demo mock`, `do
   Detector rebuilt and measured held-out (`docs/feasibility.md`): 0 wrong detections, recall 87-100%.
   **Done when:** reindeer demos on the new table exist, all `_t2` data is ingested, and `just coverage <skill>` rebuilds each map from Mosaico.
   -> `brain/detector.py`, `scripts/build_coverage.py`
+
+- [ ] Warm start on the arm: `--prewarm` (default on) hands each rollout to a process with lerobot already
+  imported (`brain/rollout_zygote.py`); `lerobot-rollout --help` 5.5 s cold vs 1.2 s warm on the laptop. [HW]
+  **Done when:** an arm run shows `runner_spawned` with `warm=True` and startup_s about 5 s shorter, with the
+  control loop at its normal rate. Fallback: `--no-prewarm`.
+- [ ] Early stop at home on the arm: `HomeWatch` ends a rollout once the arm is back at its start pose.
+  Checked on 140 recorded demos (never fired mid-task) and in tests; not yet on the arm. [HW]
+  **Done when:** an arm run logs `runner_home_reached` about 1 s after the arm is home, then the check.
+  -> `brain/home_watch.py`, `brain/runner_rollout.py`, `brain/camera_hub.py`
 
 ## 1b. Cube task (tower + push 1 cm)
 

@@ -37,6 +37,8 @@ class Skill:
     mock_episode: int | None = None
     # (first, last, step) of the dataset episodes that are demos of this skill; None means all.
     episodes: tuple[int, int, int] | None = None
+    # Extra lerobot-rollout arguments for this skill's policy (e.g. a SmolVLA camera rename_map).
+    rollout_args: tuple[str, ...] = field(default_factory=tuple)
 
     def uses_episode(self, index: int) -> bool:
         if self.episodes is None:
@@ -70,6 +72,7 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> dict[str, Skill]:
             check_with_start=bool(entry.get("check_with_start", False)),
             requires=tuple(entry.get("requires", [])),
             mock_episode=entry.get("mock_episode"),
+            rollout_args=tuple(str(a) for a in entry.get("rollout_args") or ()),
             episodes=_episode_range(entry.get("episodes")),
         )
     for s in skills.values():
@@ -120,10 +123,13 @@ def duration_from_demos(max_demo_s: float) -> float:
 
 
 def with_demo_durations(skills: dict[str, Skill], mosaico: Any) -> dict[str, dict[str, Any]]:
-    """Replace each skill's duration_s, in place, with one derived from its demos in Mosaico.
+    """Raise each skill's duration_s, in place, to the one derived from its demos in Mosaico.
 
-    `mosaico.run("typical_duration", skill)` must return max_s and demo_count. A skill with no
-    demos, or a failed query, keeps its skills.yaml value. Returns {skill_id: {duration_s, source,
+    `mosaico.run("typical_duration", skill)` must return max_s and demo_count. The skills.yaml
+    value is a floor: a rollout ends early once the arm is back home (brain.home_watch), so a
+    longer timeout costs nothing on success, while a policy slower than its demos (the snowman
+    dithers before grasping) needs the extra time. A skill with no demos, or a failed query,
+    keeps its skills.yaml value. Returns {skill_id: {duration_s, source,
     ...}} for logging.
     """
     report: dict[str, dict[str, Any]] = {}
@@ -133,9 +139,11 @@ def with_demo_durations(skills: dict[str, Skill], mosaico: Any) -> dict[str, dic
         except Exception as exc:  # Mosaico unreachable must not stop the robot from starting
             r = {"ok": False, "error": repr(exc)}
         if r.get("demo_count") and r.get("max_s"):
-            d = duration_from_demos(float(r["max_s"]))
-            skills[skill_id] = replace(skill, duration_s=d, duration_source="mosaico")
-            report[skill_id] = {"duration_s": d, "source": "mosaico", "max_demo_s": r["max_s"], "demos": r["demo_count"]}
+            from_demos = duration_from_demos(float(r["max_s"]))
+            d = max(from_demos, skill.duration_s)
+            source = "mosaico" if from_demos >= skill.duration_s else "skills.yaml (above mosaico)"
+            skills[skill_id] = replace(skill, duration_s=d, duration_source=source)
+            report[skill_id] = {"duration_s": d, "source": source, "max_demo_s": r["max_s"], "demos": r["demo_count"]}
         else:
             report[skill_id] = {"duration_s": skill.duration_s, "source": "skills.yaml", "reason": r.get("summary") or r.get("error")}
     return report

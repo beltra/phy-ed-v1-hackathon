@@ -11,7 +11,7 @@ run on the arm. Mosaico (event server) holds only `claudeo_bisio_pick_reindeer_t
 | `stack_cube_1` | `act_cube_act1` (last; 10k from about 11:00) | never run |
 | `stack_cube_2` | `act_cube_act2` (last; 10k from about 11:00) | never run |
 | `push_tower` | `act_cube_push_v2_trim_hold_ft_te` 5k, 10 s | never run; the older push failed |
-| `place_rectangle_pegs` | none yet (`act_pegs_cube` training on the cloud box) | never run |
+| `place_rectangle_pegs` | `act_pegs_cube_te` 40k (temporal ensembling), 26 s | plain 20k: imprecise drop |
 
 Do not use: SmolVLA, `act_pick_*_dagger2*`, `act_pick_reindeer_t3_dagger1*`, `act_pick_santa_t3_dagger1`.
 
@@ -45,6 +45,8 @@ data on the laptop). Pegs table: `just demo mock --table pegs`. A wrong mic: add
 
 Before voice, run each skill once alone (foam pads on, box where the demos had it).
 
+- [ ] Early stop: a skill ends about 1 s after the arm is back at rest (event `runner_home_reached`),
+      not at its full duration. If it ends mid-task, run with `--no-stop-at-home`.
 - [ ] Snowman by voice, full chain: look, feasibility, rollout (about 15 s to start), check, narration.
 - [ ] Reindeer, then Santa, the same way. Drop either from the demo if it fails twice.
 - [ ] "Do the task" with two figurines left: the plan has only those two.

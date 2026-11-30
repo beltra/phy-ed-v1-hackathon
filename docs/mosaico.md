@@ -16,6 +16,8 @@ Every result has `ok`, `source: "mosaico"`, `query`, `skill`, `latency_ms`; on f
 ## Data model
 
 - Demos: sequences `<skill.dataset>_episode_NNNNNN` without `eval: true`.
+- Eval runs must not go into the event's shared Mosaico: `just demo robot` and `just voice-robot` do
+  not pass `--ingest-rollouts`, so rollouts stay local. The mechanism below is for the local stack only.
 - Rollouts: sequences with metadata `{eval: true, skill, success, checkpoint, recorded_at, attempt}`,
   created by `MosaicoQueries.ingest_rollout(dataset_root, skill, success, checkpoint, attempt)`
   (validates with `tools/validate_dataset.py`, then `mosaico inject lerobot --name

@@ -70,7 +70,11 @@ def to_client_tool(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 TURN_TIMEOUT_S = -1
-SOFT_TIMEOUT_S = 1.2
+# Replies to robot events take 1.5-3.5 s: at 1.2 s most narrations started with the "On it."
+# filler. 2.5 s still covers look turns (3.5-4 s).
+# -1 disables the filler. With it on, every slow turn began with "On it." and the LLM, seeing
+# that in its history, began repeating it more each turn.
+SOFT_TIMEOUT_S = -1
 MAX_SESSION_S = 3600
 
 
@@ -95,6 +99,12 @@ def build_prompt() -> str:
     return PROMPT_PATH.read_text().rstrip() + "\n\n" + skills_section()
 
 
+ASR_KEYWORDS = [
+    "Claudio", "reindeer", "snowman", "Santa", "figurines", "box", "gift", "cube", "cubes", "tower",
+    "stack", "push", "pegs", "rectangle", "task", "stop", "wait", "continue", "demonstrations", "Mosaico",
+]
+
+
 def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[str, Any]:
     tools = [to_client_tool(s) for s in tool_specs(load_registry())]
     return {
@@ -111,6 +121,8 @@ def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[s
             },
         },
         "tts": {"voice_id": voice_id, "model_id": tts_model},
+        # Speech recognition biased towards the words the operator actually uses.
+        "asr": {"keywords": ASR_KEYWORDS},
         # Push-to-talk sends silence while the mic is off, which the server counts as the user
         # not answering: with the default 7 s turn_timeout the agent asks "are you still there?".
         "turn": {
@@ -121,8 +133,8 @@ def build_conversation_config(llm: str, voice_id: str, tts_model: str) -> dict[s
             "soft_timeout_config": {
                 "timeout_seconds": SOFT_TIMEOUT_S,
                 "message": "On it.",
-                "additional_soft_timeout_messages": ["Looking at the table."],
-                "max_soft_timeouts_per_generation": 2,
+                "additional_soft_timeout_messages": [],
+                "max_soft_timeouts_per_generation": 1,
                 "disable_until_first_user_message": True,
             },
         },
