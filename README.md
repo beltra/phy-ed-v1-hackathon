@@ -21,7 +21,8 @@ What is here:
 
 | | |
 |---|---|
-| ![GUI, light theme, running a plan](docs/gui/light-1707-running.png) | ![GUI, dark theme, idle](docs/gui/dark-1440-idle.png) |
+| ![GUI running step 1 of a three-figurine plan, with the camera, coverage dots and conversation](docs/gui/readme-running.png) | ![GUI Data tab with the Mosaico stats for the reindeer skill](docs/gui/readme-data.png) |
+| Running a plan: the camera with the demo start positions and the target, the plan, the conversation | The Data tab: what Mosaico knows about the skill being run |
 
 ## Models and data
 

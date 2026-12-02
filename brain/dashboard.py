@@ -378,8 +378,13 @@ class DemoCameraHub:
                 for idx in range(0, 460, 23):
                     frames.append(DatasetFrameSource(root, which=idx, frames_dir=Path(tmp)).grab())
         except Exception as exc:
-            print(f"demo camera: dataset frames unavailable ({exc!r}); using a synthetic scene")
-            frames = [self._synthetic(n) for n in range(40)]
+            photo = Path(__file__).resolve().parent.parent / "tests/fixtures/new_table_all_three.jpg"
+            if photo.is_file():
+                print(f"demo camera: dataset frames unavailable ({exc!r}); using {photo.name}")
+                frames = [photo.read_bytes()]
+            else:
+                print(f"demo camera: dataset frames unavailable ({exc!r}); using a synthetic scene")
+                frames = [self._synthetic(n) for n in range(40)]
         with self._lock:
             self._frames = frames
 
@@ -401,7 +406,7 @@ class _DemoFeasibility:
         skill = skill.id
         rng = random.Random(skill)
         pts = [
-            {"x": round(rng.gauss(0.42, 0.07), 3), "y": round(rng.gauss(0.55, 0.06), 3), "sequence": f"claudeo_bisio_demo_episode_{i:06d}"}
+            {"x": round(rng.gauss(0.38, 0.07), 3), "y": round(rng.gauss(0.7, 0.06), 3), "sequence": f"claudeo_bisio_demo_episode_{i:06d}"}
             for i in range(10)
         ]
         return {"ok": True, "skill": skill, "target": skill.rsplit("_", 1)[-1], "demo_positions": pts}
@@ -410,9 +415,10 @@ class _DemoFeasibility:
 class _DemoPerception:
     """MockPerception plus the current demo camera frame saved on every call."""
 
-    def __init__(self, inner: Any, hub: DemoCameraHub, long_text: bool = False) -> None:
+    def __init__(self, inner: Any, hub: DemoCameraHub, skills: dict[str, Any], long_text: bool = False) -> None:
         self.inner = inner
         self.hub = hub
+        self.skills = skills
         self.long_text = long_text
         self.checks = 0
 
@@ -425,8 +431,8 @@ class _DemoPerception:
     def look(self, question: str) -> dict[str, Any]:
         return {
             **self.inner.look(question),
-            "answer": "The reindeer is on the left of the table, the box is at the right edge.",
-            "reasoning": LONG_REASON if self.long_text else "A brown figure sits left of centre and a white box is cut off by the right edge.",
+            "answer": "The reindeer, the snowman and Santa are on the table; the box is at the top.",
+            "reasoning": LONG_REASON if self.long_text else "Three figurines on the white table, the red box at the top edge, the arm on the right.",
             "latency_s": 0.8,
             "model": "demo",
             "frame_path": self._frame(),
@@ -434,10 +440,12 @@ class _DemoPerception:
 
     def check(self, question: str) -> dict[str, Any]:
         self.checks += 1
+        target = next((s.target for s in self.skills.values() if s.check == question), "figure")
+        name = "Santa" if target == "santa" else f"The {target}"
         if self.checks % 3 == 0:
-            out = {"success": False, "reason": LONG_REASON if self.long_text else "The reindeer is still on the table."}
+            out = {"success": False, "reason": LONG_REASON if self.long_text else f"{name} is still on the table."}
         else:
-            out = {"success": True, "reason": "The table is clear of the reindeer."}
+            out = {"success": True, "reason": f"{name} is in the box."}
         return {**out, "frame_path": self._frame()}
 
 
@@ -488,10 +496,16 @@ LONG_AGENT = (
     "first, then the snowman, and I will check each one with the camera before I carry on to the next."
 )
 
+DEMO_AGENT = {
+    "familiar": "[happy] The reindeer is where I practised it. Reindeer first, then the snowman, then Santa.",
+    "edge": "[thoughtful] The reindeer is near the edge of my demos, so I may struggle. I will try anyway.",
+    "unfamiliar": "[thoughtful] The reindeer is further right than my demos, so I may struggle. I will try anyway.",
+}
+
 
 def _demo_feasibility(cycle: int, skill: str, long_text: bool = False) -> dict[str, Any]:
     verdicts = [
-        ("familiar", 0.42, 0.55, 0.03, True, "Familiar spot: close to several demos."),
+        ("familiar", 0.35, 0.78, 0.03, True, "Familiar spot: close to several demos."),
         ("edge", 0.62, 0.62, 0.12, True, "Near the edge of the demo area; it may struggle."),
         ("unfamiliar", 0.86, 0.3, 0.38, False, "Further right than any demo; it may not manage."),
     ]
@@ -509,7 +523,7 @@ def _demo_feasibility(cycle: int, skill: str, long_text: bool = False) -> dict[s
 def _demo_loop(brain: Brain, hub: DemoCameraHub, long_text: bool = False) -> None:
     ids = list(brain.skills)[:3]
     bus = brain.bus
-    brain.perception = brain.executor.perception = _DemoPerception(brain.perception, hub, long_text)
+    brain.perception = brain.executor.perception = _DemoPerception(brain.perception, hub, brain.skills, long_text)
     brain.mosaico = _DemoMosaico(long_text)
     mic = {"on": False}
 
@@ -547,15 +561,16 @@ def _demo_loop(brain: Brain, hub: DemoCameraHub, long_text: bool = False) -> Non
             bus.publish("mic_level", transient=True, rms=round(0.04 + 0.12 * abs(math.sin(i / 2.3)), 3))
             time.sleep(0.1)
         ptt(False)
-        bus.publish("user_said", text=LONG_USER if long_text else "Put the reindeer in the box, then the snowman.")
+        bus.publish("user_said", text=LONG_USER if long_text else "Put the reindeer, the snowman and Santa in the box.")
         pill("thinking")
         time.sleep(1.2)
         brain.call("look", {"question": "What is on the table?"})
         bus.publish("tool_call", tool="query_mosaico", params={"query": "feasibility", "skill": ids[0]})
-        bus.publish("tool_result", tool="query_mosaico", result=_demo_feasibility(cycle, ids[0], long_text))
+        feas = _demo_feasibility(cycle, ids[0], long_text)
+        bus.publish("tool_result", tool="query_mosaico", result=feas)
         for q in ("demo_count", "typical_duration", "success_rate", "difficulty", "overview"):
             brain.call("query_mosaico", {"query": q, "skill": ids[0]})
-        say(LONG_AGENT if long_text else "[thoughtful] The reindeer is further right than my demos, so I may struggle. I will try anyway.", 3.0, latency_ms=1180)
+        say(LONG_AGENT if long_text else DEMO_AGENT[feas["verdict"]], 3.0, latency_ms=1180)
         brain.call("run_plan", {"steps": ids})
         while brain.executor.busy:
             time.sleep(0.5)
